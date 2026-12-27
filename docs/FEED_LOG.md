@@ -221,3 +221,45 @@ p09 while-let None 推断、p12 元组数组字面量。
 exit42、SLA 原拒）：本地分支 xiaomao-sla-r5a-diff=efb67da
 （基于 r5c 27647cf，未推远程），test_sla --only-slabob
 75 过/7 败（基线 74/7）。
+
+## 第 5 轮 D 线（r5b+r5c 合并 + 小批量差分，19:34 令）
+ocaml-sci 分支 xiaomao-sla-r5d（基于 77e05a7，未推主线，
+主线仍 77e05a7 回读确认）：合并提交 4872711（r5b 7f87061
++ r5c 27647cf，冲突 2 处：sla_parser 类型名 qname 与 C 线
+u128/SIMD 分支并存、test_sla 两组用例并列），子集
+--only-slabob 75 过/7 败（7 为 77e05a7 基线既有）。
+整程序首错推进：anim:15 字符串模式 -> anim:89 赋值块尾
+-> anim:156 参数解构 -> anim:179 derive(Copy) 跨模块
+字段 -> cli 模块 t! 宏体 [u8; S.1]（const 元组字段作
+数组长度 + const fn squeeze/first<const N> 打包，
+const-eval 墙，下一大件）。
+批1 375f6a8：赋值块尾无分号、enum 载荷内嵌扩展模式
+（E::Bin(op @ 2..=5, x)/字面载荷/Some(x @ V::Str(n))）、
+slice rest [a, .., b]（注：A 线 efb67da 另有 [rest @ ..]
+binder 形未推版，合并时择一，D 线无 binder）、
+const &[u8] 字节串（物化数组 const、传 &[u8] 参/len/索引）。
+批2 cd3d27c：参数解构 [a,b,c]: [T;3]/(a,b): (T,T)
+（方法元组参连带修 async 使用检测漏 Impl 签名）、
+let-else 块尾 return、None 推断（同块后续 x=Some(v)/
+x=Option 表达式/renew(&mut x, Some(v)) 扫描）、泛型
+impl 展开（impl<T> Wrap<T> 内在/trait、泛型 enum，
+mono 按实例化展开；具体目标泛型 trait impl 仍响亮拒）。
+批3 6f6da5f：derive(Copy) 嵌套 struct/enum/泛型字段
+（rattle 模式信任源 derive、plain SLA 须字段类型先
+derive Copy、mono 泛型实例化递归布局查）、数组长度
+常量名 [[T; STACK]]/[[0; KEPT]]（同文件 int const
+prescan 简单表达式，跨模块长度 const 响亮拒）。
+差分（Rattle --unproved vs SLA，探针 r5d-probes/）：
+双通 exit42 赋值块尾/参数解构；双边一致 40 enum 字面
+载荷；SLA 独通 exit42 嵌套元组解构、enum @范围、
+slice rest、const &[u8]、let-else、None 推断、泛型
+impl、derive Copy 嵌套、数组长度 const（oracle 无
+std/Clone/Option、ref_slice lang item、线性 drop、
+元组 codegen interface 缺失，均为 oracle 局限）。
+未做记账：dyn Fn 传递语义（闭包内联展开、无函数指针/
+间接调用面，SA 级大件）、t!/w!/m! const-eval 打包
+（u128 pack/message 同墙）、slice rest binder、
+跨模块数组长度 const。test_sla --only-slabob
+83 过/7 败（基线 7 败不变）；全量走 GHA 未跑（19:34
+令小批量）。每批已推 xiaomao-sla-r5d 并回读一致
+（头 6f6da5f）。
