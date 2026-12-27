@@ -1,0 +1,1357 @@
+// slabob math: 照抄 bndrwe/bob src/math.rt (MIT, head 68960398, 745 行)。
+// Small linear-algebra kit: 3-vectors and 4x4 affine transforms.
+// 原版 Rattle 契约 (Put 的 ghost/ensures 等) SLA 无证明器, 降为注释, 语义逐函数照抄。
+//
+// 适配注记 (与原版的差异, 均属 SLA 表面缺口, 待合龙/补语法时回收):
+// - Real (real.rt 的 f64 包装) -> 直接 f64: SLA 无 type 别名
+//   (报错: "'type' declarations are not in the sla unit 7 subset"),
+//   rl(x) 内联为恒等函数 (待合龙替换)。
+// - V3 { x, y, z: Real } -> V3 { c: [f64; 3] } + x()/y()/z() 访问方法:
+//   SLA struct 不收 f64 字段
+//   (报错: "fields of type 'f64' are not in the sla unit 9 subset"),
+//   定长数组字段可以。Mat { m: [Real; 12] } 照抄为 [f64; 12]。
+// - f64/u32 方法 (sqrt/sin/cos/abs/reverse_bits/swap_bytes/leading_zeros 等)
+//   SLA 标量无方法 (报错: "method call on a value of type f64; methods exist
+//   only on struct/enum/Vec/map/set types in sla unit 10"): sqrt/sin/cos 走
+//   SA extern sa_math_* (真 libm 语义, 非占位); abs/reverse_bits/swap_bytes/
+//   leading_zeros/trailing_zeros 手写等价循环。
+// - &mut self / &mut Vec 变异 -> owned 参数 + 返回值 (任务规矩); 同时返回
+//   值与新状态的 (Rng::next_u32/f, cut_out, radix, order_by) 用 struct 打包,
+//   因元组返回类型不支持; sin_cos 的 (Real, Real) -> [f64; 2];
+//   varying 的 [(u32, u32); 2] -> struct Varying; order_by 的元组参数摊平。
+// - ring_normal 的闭包参数 impl Fn(usize) -> V3 -> &Vec<V3> 点表
+//   (报错: fn 类型 "expected a type, found 'fn'")。
+// - u32x8 SIMD (Rng 的 seeds/now, lk/hashes) -> [u32; 8] 逐 lane 标量化,
+//   seeds: [[u32x8; 3]; 2] 摊平 [u32; 48], now: [[u32; 8]; 2] 摊平 [u32; 16];
+//   lane 语义逐位等价, 只是没有向量指令。
+// - AXES: [V3; 3] const -> fn axes() (报错: "consts of type '[V3; 3]' are not
+//   in the sla unit 8 subset (integer/bool/string consts)"; 标量 f64 const PI/O/I 可用)。
+// - Vec 面只有 push/len/clone/remove/iter/pop (报错: "Vec has no method 'swap'
+//   in sla unit 8"): swap 手写三行, truncate/clear 用 pop 循环,
+//   with_capacity -> Vec::new, push_within_capacity -> push (容量语义丢失,
+//   结果等价), clone 照用。
+// - 泛型 trait bound (T: Default + Drop / T: Copy) 不支持
+//   (报错: "expected '>' after type parameters, found ':'"): bound 降注释;
+//   empty<T: Default> 需构造默认值, 无对应, 未移植 (见文件尾清单注释)。
+// - at/conv 辅助 (at/at_mut/plus/minus/up/over/lsh/u32_in) 同名最小形内联,
+//   注释「待合龙替换」; at_mut 的 &mut 返回冻结, 调用点改下标直写。
+// - fkey 的 f64::to_bits 无对应 extern: 用精确算术分解 IEEE754 位型
+//   (有限数/Inf/次正规数逐位等价); NaN 载荷无法算术恢复, 归一为
+//   0x7ff8000000000000 —— 已知缺口, 非静默改语义, 见 f64_bits 注释。
+// - wrapping_* 整数溢出: SLA u32/u64 算术本身回绕 (实测), 直接用普通算子。
+// - free!(x) 宏 -> discard(x) 调用; #[inline] 属性无对应, 降注释保留原意。
+
+extern fn sa_math_sqrt(x: f64) -> f64;
+extern fn sa_math_sin(x: f64) -> f64;
+extern fn sa_math_cos(x: f64) -> f64;
+
+// ---- at/conv/real 同名最小形内联 (待合龙替换) ----
+
+// real::rl: A real from a literal or another float. Real 即 f64, 恒等。
+fn rl(x: f64) -> f64 {
+    return x;
+}
+
+// Real::abs / sqrt / sin / cos (real.rt 方法的最小形)。
+fn real_abs(x: f64) -> f64 {
+    if x < 0.0 {
+        return -x;
+    }
+    return x;
+}
+fn real_sqrt(x: f64) -> f64 {
+    return sa_math_sqrt(x);
+}
+fn real_sin(x: f64) -> f64 {
+    return sa_math_sin(x);
+}
+fn real_cos(x: f64) -> f64 {
+    return sa_math_cos(x);
+}
+
+// conv::Shift/Strict 的 plus/minus/over/lsh: 原版是整数方法
+// (i.plus(1) / bits.over(most) / 1usize.lsh(width)), SLA 标量无方法,
+// 同名自由函数最小形; up() (+1) 泛型无字面量 1 的类型, 调用点展开 plus(x, 1)。
+fn plus<T>(a: T, b: T) -> T {
+    return a + b;
+}
+fn minus<T>(a: T, b: T) -> T {
+    return a - b;
+}
+fn over<T>(a: T, b: T) -> T {
+    return a / b;
+}
+fn lsh<T>(a: T, b: T) -> T {
+    return a << b;
+}
+
+// conv::ToU32 的 u32_in: u64 -> u32 截断转换。
+fn u32_in(x: u64) -> u32 {
+    return x as u32;
+}
+
+// at::At 的 at: 运行时检查索引读。at_mut 无 &mut 返回, 调用点下标直写。
+fn at_u64(v: &Vec<u64>, i: usize) -> u64 {
+    return v[i];
+}
+fn at_usize(v: &Vec<usize>, i: usize) -> usize {
+    return v[i];
+}
+fn at_u32(v: &Vec<u32>, i: usize) -> u32 {
+    return v[i];
+}
+
+// 整数标量方法的等价手写 (reverse_bits/swap_bytes/leading_zeros/trailing_zeros/min/max)。
+fn reverse_bits32(x: u32) -> u32 {
+    let r: u32 = 0;
+    let i = 0;
+    while i < 32 {
+        r = (r << 1) | ((x >> i) & 1);
+        i = i + 1;
+    }
+    return r;
+}
+fn swap_bytes32(x: u32) -> u32 {
+    return ((x & 0x000000ff) << 24) | ((x & 0x0000ff00) << 8)
+        | ((x >> 8) & 0x0000ff00) | ((x >> 24) & 0x000000ff);
+}
+fn leading_zeros64(x: u64) -> u32 {
+    if x == 0 {
+        return 64;
+    }
+    let n: u32 = 0;
+    let bit: u64 = 0x8000000000000000;
+    while (x & bit) == 0 {
+        n = n + 1;
+        bit = bit >> 1;
+    }
+    return n;
+}
+fn leading_zeros32(x: u32) -> u32 {
+    if x == 0 {
+        return 32;
+    }
+    let n: u32 = 0;
+    let bit: u32 = 0x80000000;
+    while (x & bit) == 0 {
+        n = n + 1;
+        bit = bit >> 1;
+    }
+    return n;
+}
+fn trailing_zeros64(x: u64) -> u32 {
+    if x == 0 {
+        return 64;
+    }
+    let n: u32 = 0;
+    let v = x;
+    while (v & 1) == 0 {
+        n = n + 1;
+        v = v >> 1;
+    }
+    return n;
+}
+fn min_u32(a: u32, b: u32) -> u32 {
+    if a < b {
+        return a;
+    }
+    return b;
+}
+fn max_u32(a: u32, b: u32) -> u32 {
+    if a > b {
+        return a;
+    }
+    return b;
+}
+
+// ---- V3 ----
+
+struct V3 {
+    c: [f64; 3]
+}
+
+fn v3(x: f64, y: f64, z: f64) -> V3 {
+    return V3 { c: [x, y, z] };
+}
+
+/// A vector from three literals or plain floats.
+fn vf(x: f64, y: f64, z: f64) -> V3 {
+    return V3 { c: [rl(x), rl(y), rl(z)] };
+}
+
+/// The normal of the triangle a b c, as long as twice its area, by a call.
+fn tri_normal(a: V3, b: V3, c: V3) -> V3 {
+    return b.sub(a).cross(c.sub(a));
+}
+
+/// Newell's normal of a ring of `n` points, as long as twice its area.
+// 原版 at: impl Fn(usize) -> V3; SLA 无 fn 类型, 改点表 pts (n 仍为环长)。
+fn ring_normal(n: usize, pts: &Vec<V3>) -> V3 {
+    let sum = V3::zero();
+    let i = 0;
+    while i < n {
+        let a = pts[i];
+        let nxt = 0;
+        if plus(i, 1) < n {
+            nxt = plus(i, 1);
+        }
+        let b = pts[nxt];
+        sum.c[0] = sum.c[0] + (a.y() - b.y()) * (a.z() + b.z());
+        sum.c[1] = sum.c[1] + (a.z() - b.z()) * (a.x() + b.x());
+        sum.c[2] = sum.c[2] + (a.x() - b.x()) * (a.y() + b.y());
+        i = i + 1;
+    }
+    return sum;
+}
+
+impl V3 {
+    // 字段访问适配: 原版 .x/.y/.z 字段 -> 方法 (struct 无 f64 字段, 见头注)。
+    fn x(self) -> f64 {
+        return self.c[0];
+    }
+    fn y(self) -> f64 {
+        return self.c[1];
+    }
+    fn z(self) -> f64 {
+        return self.c[2];
+    }
+    fn zero() -> V3 {
+        return vf(0.0, 0.0, 0.0);
+    }
+    fn splat(a: f64) -> V3 {
+        return v3(a, a, a);
+    }
+    fn add(self, o: V3) -> V3 {
+        return v3(self.x() + o.x(), self.y() + o.y(), self.z() + o.z());
+    }
+    fn sub(self, o: V3) -> V3 {
+        return v3(self.x() - o.x(), self.y() - o.y(), self.z() - o.z());
+    }
+    fn mul(self, s: f64) -> V3 {
+        return v3(self.x() * s, self.y() * s, self.z() * s);
+    }
+    fn hadamard(self, o: V3) -> V3 {
+        return v3(self.x() * o.x(), self.y() * o.y(), self.z() * o.z());
+    }
+    fn neg(self) -> V3 {
+        return v3(-self.x(), -self.y(), -self.z());
+    }
+    fn dot(self, o: V3) -> f64 {
+        return self.x() * o.x() + self.y() * o.y() + self.z() * o.z();
+    }
+    fn cross(self, o: V3) -> V3 {
+        return v3(
+            self.y() * o.z() - self.z() * o.y(),
+            self.z() * o.x() - self.x() * o.z(),
+            self.x() * o.y() - self.y() * o.x()
+        );
+    }
+    fn len2(self) -> f64 {
+        return self.dot(self);
+    }
+    fn len(self) -> f64 {
+        return real_sqrt(self.len2());
+    }
+    // The same by a call that takes places, for code that seldom runs: some 40 bytes less at each.
+    // 原版 &self/&V3 -> owned (Copy 语义不变)。
+    fn add_far(self, o: V3) -> V3 {
+        return self.add(o);
+    }
+    fn sub_far(self, o: V3) -> V3 {
+        return self.sub(o);
+    }
+    fn mul_far(self, s: f64) -> V3 {
+        return self.mul(s);
+    }
+    fn dot_far(self, o: V3) -> f64 {
+        return self.dot(o);
+    }
+    fn cross_far(self, o: V3) -> V3 {
+        return self.cross(o);
+    }
+    /// How far `self` is from `o`, by a call.
+    fn to(self, o: V3) -> f64 {
+        return self.sub(o).len();
+    }
+    /// The unit vector along `self` (z when it is too short to have a direction). Out of line:
+    /// inlined, it costs some 60 bytes at each of its many calls.
+    fn norm(self) -> V3 {
+        return self.norm_in();
+    }
+    /// `norm`, inlined, for hot loops (the path tracer, the booleans, per-face normals).
+    fn norm_in(self) -> V3 {
+        let l = self.len();
+        if l > rl(1e-300) {
+            return self.mul(1.0 / l);
+        }
+        return vf(0.0, 0.0, 1.0);
+    }
+    fn lerp(self, o: V3, t: f64) -> V3 {
+        return self.add(o.sub(self).mul(t));
+    }
+    fn min(self, o: V3) -> V3 {
+        return v3(fmin(self.x(), o.x()), fmin(self.y(), o.y()), fmin(self.z(), o.z()));
+    }
+    fn max(self, o: V3) -> V3 {
+        return v3(fmax(self.x(), o.x()), fmax(self.y(), o.y()), fmax(self.z(), o.z()));
+    }
+    fn axis(self, a: usize) -> f64 {
+        if a == 0 {
+            return self.x();
+        }
+        if a == 1 {
+            return self.y();
+        }
+        return self.z();
+    }
+    fn max_comp(self) -> f64 {
+        return fmax(self.x(), fmax(self.y(), self.z()));
+    }
+    fn lum(self) -> f64 {
+        return 0.2126 * self.x() + 0.7152 * self.y() + 0.0722 * self.z();
+    }
+}
+
+fn fmin(a: f64, b: f64) -> f64 {
+    if a < b {
+        return a;
+    }
+    return b;
+}
+fn fmax(a: f64, b: f64) -> f64 {
+    if a > b {
+        return a;
+    }
+    return b;
+}
+fn clamp(a: f64, lo: f64, hi: f64) -> f64 {
+    return fmin(fmax(a, lo), hi);
+}
+
+const PI: f64 = 3.141592653589793;
+
+fn deg(a: f64) -> f64 {
+    return a * PI / 180.0;
+}
+
+/// Any unit vector perpendicular to n.
+fn perp(n: V3) -> V3 {
+    if real_abs(n.x()) < rl(0.9) {
+        return n.cross(vf(1.0, 0.0, 0.0)).norm();
+    }
+    return n.cross(vf(0.0, 1.0, 0.0)).norm();
+}
+
+// ---- Mat ----
+
+/// Row-major 3x4 affine matrix.
+struct Mat {
+    m: [f64; 12]
+}
+
+// 原版 const AXES: [V3; 3]; SLA 数组 const 不支持, 改函数 (见头注)。
+fn axes() -> [V3; 3] {
+    return [vf(1.0, 0.0, 0.0), vf(0.0, 1.0, 0.0), vf(0.0, 0.0, 1.0)];
+}
+
+const O: f64 = 0.0;
+const I: f64 = 1.0;
+
+/// Sine and cosine with the rounding residue at quarter turns (cos 90 degrees comes out
+/// as 6e-17) cleared, so a turn by a multiple of 90 degrees moves points exactly.
+// 原版返回 (Real, Real) 元组 -> [f64; 2] 的 [sin, cos]。
+fn sin_cos(a: f64) -> [f64; 2] {
+    let s = real_sin(a);
+    let c = real_cos(a);
+    let zs = s;
+    if real_abs(s) < rl(1e-15) {
+        zs = rl(0.0);
+    }
+    let zc = c;
+    if real_abs(c) < rl(1e-15) {
+        zc = rl(0.0);
+    }
+    return [zs, zc];
+}
+
+impl Mat {
+    fn ident() -> Mat {
+        return Mat { m: [I, O, O, O, O, I, O, O, O, O, I, O] };
+    }
+    fn translate(t: V3) -> Mat {
+        return Mat { m: [I, O, O, t.x(), O, I, O, t.y(), O, O, I, t.z()] };
+    }
+    fn scale(s: V3) -> Mat {
+        return Mat { m: [s.x(), O, O, O, O, s.y(), O, O, O, O, s.z(), O] };
+    }
+    fn rot_x(a: f64) -> Mat {
+        let sc = sin_cos(a);
+        let s = sc[0];
+        let c = sc[1];
+        return Mat { m: [I, O, O, O, O, c, -s, O, O, s, c, O] };
+    }
+    fn rot_y(a: f64) -> Mat {
+        let sc = sin_cos(a);
+        let s = sc[0];
+        let c = sc[1];
+        return Mat { m: [c, O, s, O, O, I, O, O, -s, O, c, O] };
+    }
+    fn rot_z(a: f64) -> Mat {
+        let sc = sin_cos(a);
+        let s = sc[0];
+        let c = sc[1];
+        return Mat { m: [c, -s, O, O, s, c, O, O, O, O, I, O] };
+    }
+    /// Euler XYZ in degrees (x applied first), like Blender's default.
+    fn euler_deg(r: V3) -> Mat {
+        return Mat::rot_z(deg(r.z())).mul(Mat::rot_y(deg(r.y())).mul(Mat::rot_x(deg(r.x()))));
+    }
+    // 原版 mul(&self, o: &Mat) -> owned。
+    fn mul(self, o: Mat) -> Mat {
+        let out: [f64; 12] = [O; 12];
+        let i = 0;
+        while i < 3 {
+            let j = 0;
+            while j < 4 {
+                let s = self.m[i * 4] * o.m[j] + self.m[i * 4 + 1] * o.m[4 + j]
+                    + self.m[i * 4 + 2] * o.m[8 + j];
+                if j == 3 {
+                    s = s + self.m[i * 4 + 3];
+                }
+                out[i * 4 + j] = s;
+                j = plus(j, 1);
+            }
+            i = plus(i, 1);
+        }
+        return Mat { m: out };
+    }
+    /// Written out, not by way of `vector`: this is for each point of a part that moves.
+    fn point(self, p: V3) -> V3 {
+        return v3(
+            self.m[0] * p.x() + self.m[1] * p.y() + self.m[2] * p.z() + self.m[3],
+            self.m[4] * p.x() + self.m[5] * p.y() + self.m[6] * p.z() + self.m[7],
+            self.m[8] * p.x() + self.m[9] * p.y() + self.m[10] * p.z() + self.m[11]
+        );
+    }
+    fn vector(self, p: V3) -> V3 {
+        return v3(
+            self.m[0] * p.x() + self.m[1] * p.y() + self.m[2] * p.z(),
+            self.m[4] * p.x() + self.m[5] * p.y() + self.m[6] * p.z(),
+            self.m[8] * p.x() + self.m[9] * p.y() + self.m[10] * p.z()
+        );
+    }
+    fn det(self) -> f64 {
+        return self.m[0] * (self.m[5] * self.m[10] - self.m[6] * self.m[9])
+            - self.m[1] * (self.m[4] * self.m[10] - self.m[6] * self.m[8])
+            + self.m[2] * (self.m[4] * self.m[9] - self.m[5] * self.m[8]);
+    }
+}
+
+// ---- Rng ----
+
+/// Small deterministic RNG (PCG32).
+// 原版 seeds: [[u32x8; 3]; 2] / now: [[u32; 8]; 2] 摊平 (见头注):
+// seeds[q * 24 + p * 8 + lane], now[half * 8 + lane]。
+struct Rng {
+    state: u64,
+    inc: u64,
+    /// Low-discrepancy mode: pixel key, sample index and the next dimension; the first `LD`
+    /// dimensions of each sample come from Owen-scrambled Sobol pairs (Burley 2020).
+    key: u32,
+    idx: u32,
+    dim: u32,
+    /// Per pair of dimensions, the pixel's scrambles (which don't depend on the sample): the
+    /// index shuffle, then the seeds of the first and second point. In lanes, for two rounds.
+    seeds: [u32; 48],
+    /// The points of this round, first and second, with their bytes swapped.
+    now: [u32; 16]
+}
+
+// 变异方法 owned+返回的打包 (原版 &mut self + 返回值)。
+struct RngU32 {
+    r: Rng,
+    v: u32
+}
+struct RngReal {
+    r: Rng,
+    v: [f64; 1]
+}
+
+const LD: u32 = 24;
+
+fn rev32(x: u32) -> u32 {
+    return reverse_bits32(x);
+}
+
+fn hash32(x0: u32) -> u32 {
+    let x = x0;
+    x = x ^ (x >> 16);
+    x = x * 0x7feb352d;
+    x = x ^ (x >> 15);
+    x = x * 0x846ca68b;
+    return x ^ (x >> 16);
+}
+
+// u32x8 lane 运算的标量形: [u32; 8] 逐 lane。
+fn splat8(x: u32) -> [u32; 8] {
+    return [x; 8];
+}
+fn xor8(a: [u32; 8], b: [u32; 8]) -> [u32; 8] {
+    let out: [u32; 8] = [0; 8];
+    let i = 0;
+    while i < 8 {
+        out[i] = a[i] ^ b[i];
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Laine-Karras hash of v + seed, with the bits of each byte reversed after it: when all bits are reversed
+/// around it, a nested uniform (Owen) scramble in base 2.
+fn lk(v0: [u32; 8], seed: [u32; 8]) -> [u32; 8] {
+    let v: [u32; 8] = [0; 8];
+    let i = 0;
+    while i < 8 {
+        let x = v0[i] + seed[i];
+        x = x ^ (x * 0x6c50b47c);
+        x = x ^ (x * 0xb82f1e52);
+        x = x ^ (x * 0xc7afe638);
+        x = x ^ (x * 0x8d22f6e6);
+        v[i] = x;
+        i = i + 1;
+    }
+    return lk_swap(lk_swap(lk_swap(v, 1, 0x55555555), 2, 0x33333333), 4, 0x0f0f0f0f);
+}
+// lk 内的 swap 闭包: |v, n, m| (v & splat(m)) << splat(n) | v >> splat(n) & splat(m)
+fn lk_swap(v: [u32; 8], n: u32, m: u32) -> [u32; 8] {
+    let out: [u32; 8] = [0; 8];
+    let i = 0;
+    while i < 8 {
+        out[i] = ((v[i] & m) << n) | ((v[i] >> n) & m);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// `hash32` in lanes.
+fn hashes(x0: [u32; 8]) -> [u32; 8] {
+    let out: [u32; 8] = [0; 8];
+    let i = 0;
+    while i < 8 {
+        let x = x0[i];
+        x = x ^ (x >> 16);
+        x = x * 0x7feb352d;
+        x = x ^ (x >> 15);
+        x = x * 0x846ca68b;
+        out[i] = x ^ (x >> 16);
+        i = i + 1;
+    }
+    return out;
+}
+
+impl Rng {
+    fn new(seed: u64, stream: u64) -> Rng {
+        let key: u32 = ((seed ^ (seed >> 32)) & 0xffffffff) as u32;
+        let r = Rng {
+            state: 0,
+            inc: (stream << 1) | 1,
+            key: key,
+            idx: 0,
+            dim: LD,
+            seeds: [0; 48],
+            now: [0; 16]
+        };
+        let d: [u32; 8] = [0, 2, 4, 6, 8, 10, 12, 14];
+        let q = 0;
+        while q < 2 {
+            let ps = hashes(xor8(splat8(r.key), hashes(d)));
+            let s1 = hashes(ps);
+            let s2 = hashes(xor8(ps, splat8(0x5bd1e995)));
+            let lane = 0;
+            while lane < 8 {
+                r.seeds[q * 24 + lane] = ps[lane];
+                r.seeds[q * 24 + 8 + lane] = s1[lane];
+                r.seeds[q * 24 + 16 + lane] = s2[lane];
+                d[lane] = d[lane] + 16;
+                lane = lane + 1;
+            }
+            q = q + 1;
+        }
+        let step1 = r.next_u32();
+        r = step1.r;
+        r.state = r.state + seed;
+        let step2 = r.next_u32();
+        r = step2.r;
+        return r;
+    }
+    // 原版 next_u32(&mut self) -> u32; owned + 打包返回。
+    fn next_u32(self) -> RngU32 {
+        let old = self.state;
+        self.state = old * 6364136223846793005 + self.inc;
+        let xorshifted: u32 = ((((old >> 18) ^ old) >> 27) & 0xffffffff) as u32;
+        let rot: u32 = (old >> 59) as u32;
+        let v = xorshifted;
+        if rot != 0 {
+            v = (xorshifted >> rot) | (xorshifted << (32 - rot));
+        }
+        return RngU32 { r: self, v: v };
+    }
+    /// Starts sample `i` of a pixel in low-discrepancy mode.
+    fn start(self, i: u32) -> Rng {
+        self.idx = rev32(i);
+        self.dim = 0;
+        return self;
+    }
+    /// The points of the next 16 dimensions: many paths use most of the first.
+    fn round(self, k: usize) -> Rng {
+        let base = (k % 2) * 24;
+        let ps: [u32; 8] = [0; 8];
+        let s1: [u32; 8] = [0; 8];
+        let s2: [u32; 8] = [0; 8];
+        let lane = 0;
+        while lane < 8 {
+            ps[lane] = self.seeds[base + lane];
+            s1[lane] = self.seeds[base + 8 + lane];
+            s2[lane] = self.seeds[base + 16 + lane];
+            lane = lane + 1;
+        }
+        // Shuffle the sample index per pixel and pair, then scramble both points.
+        let z0 = lk(splat8(self.idx), ps);
+        let z: [u32; 8] = [0; 8];
+        let i = 0;
+        while i < 8 {
+            z[i] = swap_bytes32(z0[i]);
+            i = i + 1;
+        }
+        // Second Sobol dimension (Pascal matrix): bit k of the reversed result is the
+        // XOR of index bits j with k a subset of j, a superset transform over 5 bits.
+        let y = lk_up(lk_up(lk_up(lk_up(lk_up(z, 1, 0x55555555), 2, 0x33333333), 4, 0x0f0f0f0f), 8, 0x00ff00ff), 16, 0xffffffff);
+        let first = lk(z, s1);
+        let second = lk(y, s2);
+        let j = 0;
+        while j < 8 {
+            self.now[j] = first[j];
+            self.now[8 + j] = second[j];
+            j = j + 1;
+        }
+        return self;
+    }
+    // 原版 f(&mut self) -> Real; owned + 打包返回。
+    fn f(self) -> RngReal {
+        let r = self;
+        let d: usize = r.dim as usize;
+        let u: u32 = 0;
+        if d < LD as usize {
+            if d % 16 == 0 {
+                r = r.round(d / 16);
+            }
+            r.dim = r.dim + 1;
+            u = swap_bytes32(r.now[(d % 2) * 8 + (d / 2) % 8]);
+        } else {
+            let step = r.next_u32();
+            r = step.r;
+            u = step.v;
+        }
+        return RngReal { r: r, v: [(u as f64) * 2.3283064365386963e-10] };
+    }
+}
+// round 内的 up 闭包: |y, n, m| y ^ y >> splat(n) & splat(m)
+fn lk_up(y: [u32; 8], n: u32, m: u32) -> [u32; 8] {
+    let out: [u32; 8] = [0; 8];
+    let i = 0;
+    while i < 8 {
+        out[i] = y[i] ^ ((y[i] >> n) & m);
+        i = i + 1;
+    }
+    return out;
+}
+
+// f64::to_bits 的算术等价 (SLA 无 to_bits/位重解释 extern)。
+// 有限数、Inf、次正规数逐位等价; NaN 载荷不可恢复, 归一为标准 quiet NaN 位型
+// (已知缺口: 原版保留载荷, 排序键在 NaN 载荷间会不同)。
+fn f64_bits(x: f64) -> u64 {
+    if x != x {
+        return 0x7ff8000000000000;
+    }
+    let sign: u64 = 0;
+    let ax = x;
+    if x < 0.0 {
+        sign = 1;
+        ax = -x;
+    }
+    let sign_bit: u64 = sign << 63;
+    if ax == 0.0 {
+        return sign_bit;
+    }
+    if ax > 1.7976931348623157e308 {
+        return sign_bit | 0x7ff0000000000000;
+    }
+    if ax < 2.2250738585072014e-308 {
+        // 次正规数: 位型即 ax / 2^-1074, 逐次乘 2 精确 (1074 次)。
+        let scaled = ax;
+        let i = 0;
+        while i < 1074 {
+            scaled = scaled * 2.0;
+            i = i + 1;
+        }
+        return sign_bit | (scaled as u64);
+    }
+    let m = ax;
+    let e: i64 = 0;
+    while m >= 2.0 {
+        m = m / 2.0;
+        e = e + 1;
+    }
+    while m < 1.0 {
+        m = m * 2.0;
+        e = e - 1;
+    }
+    let mant: u64 = ((m - 1.0) * 4503599627370496.0) as u64;
+    let biased: u64 = (e + 1023) as u64;
+    return sign_bit | (biased << 52) | mant;
+}
+
+/// Order-preserving u64 key for an f64 (-0.0 and 0.0 map to the same key).
+fn fkey(x: f64) -> u64 {
+    let b = f64_bits(x + 0.0);
+    if (b >> 63) == 1 {
+        return 0xffffffffffffffff ^ b;
+    }
+    let top: u64 = 1;
+    return b | (top << 63);
+}
+
+/// Pack an ordered pair of u32 into one sortable u64 key.
+fn pkey(a: u32, b: u32) -> u64 {
+    return ((a as u64) << 32) | (b as u64);
+}
+
+/// The key of the edge between a and b, whichever way it runs.
+fn ekey(a: u32, b: u32) -> u64 {
+    return pkey(min_u32(a, b), max_u32(a, b));
+}
+
+/// 0, 1, ..., n - 1, as `(0..n).collect()` gives them, without the iterator's generic code.
+fn iota(n: usize) -> Vec<usize> {
+    let v = room_usize(n);
+    let i = 0;
+    while i < n {
+        calm();
+        v.push(i);
+        i = plus(i, 1);
+    }
+    return v;
+}
+
+/// `reverse`, out of line and one by one: that one takes 350 bytes wherever it is.
+// 原版 back<T>(&mut Vec<T>); owned + 返回。Vec::swap 无此方法, 手写交换。
+fn back<T>(v: Vec<T>) -> Vec<T> {
+    let i = 0;
+    let j = v.len();
+    while plus(i, 1) < j {
+        j = minus(j, 1);
+        let tmp = v[i];
+        v[i] = v[j];
+        v[j] = tmp;
+        i = plus(i, 1);
+    }
+    return v;
+}
+
+/// Drops `x` here, out of line: a call takes some 10 bytes, and the free that a vector inlines at
+/// the end of its scope 50 (one of vectors, 200). See `free!`, too, and `let_go`.
+// 原版 discard<T: Default + Drop>(mut x: T) { free!(x); } bound 降注释。
+fn discard<T>(x: T) {
+}
+
+/// The same for what has no empty state, or is a single word.
+// 原版 let_go<T: Drop>(x: T) { let _ = x; }
+fn let_go<T>(x: T) {
+}
+
+// 原版 empty<T: Default + Drop>(&mut T) 需 Default 构造: SLA 无 trait bound/
+// 默认构造, 未移植 (见尾注)。renew/replace_by 改 owned + 返回新值, 调用点重赋值。
+
+/// `*place = x`, with the old value freed out of line.
+// 原版 renew<T: Default + Drop>(place: &mut T, x: T); 返回 x 供 place = renew(place, x)。
+fn renew<T>(place: T, x: T) -> T {
+    discard(place);
+    return x;
+}
+
+/// The same for what has no empty state, or is a single word.
+fn replace_by<T>(place: T, x: T) -> T {
+    let_go(place);
+    return x;
+}
+
+/// `push`, out of line: inlined, the growing of the vector costs some 100 bytes at each of its many
+/// calls.
+// 原版 trait Put<T> { ghost with_last: { Self -> T -> Self };
+//   fn put(&mut self, x: T) ensures { self.new == with_last self.old x }; }
+// SLA 无 trait/ghost 契约, 降注释; put 改 owned + 返回。
+fn put<T>(v: Vec<T>, x: T) -> Vec<T> {
+    v.push(x);
+    return v;
+}
+
+// cut_out 的打包返回 (原版 &mut Vec + Option<T>)。
+struct CutOut<T> {
+    v: Vec<T>,
+    x: Option<T>
+}
+
+/// `v.remove(i)`, by single steps: what copies any length at once takes 500 bytes.
+fn cut_out<T>(v: Vec<T>, i: usize) -> CutOut<T> {
+    let k = plus(i, 1);
+    while k < v.len() {
+        calm();
+        let tmp = v[minus(k, 1)];
+        v[minus(k, 1)] = v[k];
+        v[k] = tmp;
+        k = k + 1;
+    }
+    let x = v.pop();
+    return CutOut<T> { v: v, x: x };
+}
+
+/// `vec![x]`, by a call.
+fn one<T>(x: T) -> Vec<T> {
+    let v: Vec<T> = Vec::new();
+    v = put(v, x);
+    return v;
+}
+
+/// `Vec::with_capacity`, by a call: what it checks takes 50 bytes at each place.
+// SLA Vec 无 with_capacity, 容量提示丢失, 结果等价。
+fn room<T>(n: usize) -> Vec<T> {
+    let v: Vec<T> = Vec::new();
+    return v;
+}
+fn room_usize(n: usize) -> Vec<usize> {
+    return room<usize>(n);
+}
+
+/// `vec![v; n]`: one small loop instead of the standard library's zeroing paths.
+// 原版 filled<T: Copy>; bound 降注释。
+fn filled<T>(n: usize, val: T) -> Vec<T> {
+    let out = room<T>(n);
+    while out.len() < n {
+        calm();
+        out.push(val);
+    }
+    return out;
+}
+
+/// `vec![Vec::new(); n]` for index lists, as a plain loop.
+fn lists(n: usize) -> Vec<Vec<u32>> {
+    let out: Vec<Vec<u32>> = Vec::new();
+    while out.len() < n {
+        let inner: Vec<u32> = Vec::new();
+        out.push(inner);
+    }
+    return out;
+}
+
+/// `filled` for 32-bit numbers, of which there can be many: this one is unrolled.
+fn filled32(n: usize, val: u32) -> Vec<u32> {
+    let out = room<u32>(n);
+    while out.len() < n {
+        out.push(val);
+    }
+    return out;
+}
+
+/// 0, 1, ..., n - 1 as face indices.
+fn iota32(n: u32) -> Vec<u32> {
+    let v = room<u32>(n as usize);
+    let i: u32 = 0;
+    while i < n {
+        v.push(i);
+        i = i + 1;
+    }
+    return v;
+}
+
+// varying 的打包返回 (原版 [(u32, u32); 2]: 低半 (from, count), 高半 (from, count))。
+struct Varying {
+    lo_from: u32,
+    lo_bits: u32,
+    hi_from: u32,
+    hi_bits: u32
+}
+
+/// The bits in which some of `keys` differ, as ranges (first, count): those of the low half of the
+/// keys and those of the high half.
+fn varying(keys: &Vec<u64>) -> Varying {
+    let first = at_u64(keys, 0);
+    let diff: u64 = 0;
+    let i = 0;
+    while i < keys.len() {
+        diff = diff | (at_u64(keys, i) ^ first);
+        i = i + 1;
+    }
+    let lo = varying_range(diff & 0xffffffff, 0);
+    let hi = varying_range(diff >> 32, 32);
+    return Varying { lo_from: lo[0], lo_bits: lo[1], hi_from: hi[0], hi_bits: hi[1] };
+}
+// varying 内的 range 闭包。
+fn varying_range(d: u64, from: u32) -> [u32; 2] {
+    if d == 0 {
+        let z: u32 = 0;
+        return [z, z];
+    }
+    let total: u32 = 64;
+    return [plus(from, trailing_zeros64(d)),
+        minus(minus(total, leading_zeros64(d)), trailing_zeros64(d))];
+}
+
+// radix/order_by 的打包返回 (原版 &mut Vec 参数组)。
+struct VecPair {
+    v: Vec<u64>,
+    t: Vec<u64>
+}
+struct OrderOut {
+    idx: Vec<usize>,
+    v: Vec<u64>,
+    t: Vec<u64>
+}
+
+/// Sorts `v` by the `bits` bits of each key from bit `from` up, a digit at a time from the lowest
+/// (LSD radix sort). Equal ones keep their order. `t` is as long as `v`; what is in it is lost.
+fn radix(v0: Vec<u64>, t0: Vec<u64>, from0: u32, bits: u32) -> VecPair {
+    let v = v0;
+    let t = t0;
+    let from = from0;
+    // There are about as many digits as keys, at most 14 bits of them.
+    let most = max_u32(min_u32(minus(64, leading_zeros64(v.len() as u64)), 14), 1);
+    let left = over(minus(plus(bits, most), 1), most);
+    let end = plus(from, bits);
+    while left > 0 {
+        let width = over(minus(plus(minus(end, from), left), 1), left);
+        let one_usize: usize = 1;
+        let size: usize = lsh(one_usize, width as usize);
+        let mask: usize = minus(size, 1);
+        let sh: u64 = (from & 63) as u64;
+        let count = filled32(size, 0);
+        let ki = 0;
+        while ki < v.len() {
+            let d: usize = ((at_u64(&v, ki) >> sh) as usize) & mask;
+            count[d] = plus(at_u32(&count, d), 1);
+            ki = ki + 1;
+        }
+        let sum: u32 = 0;
+        let ci = 0;
+        while ci < count.len() {
+            let n = count[ci];
+            count[ci] = sum;
+            sum = plus(sum, n);
+            ci = ci + 1;
+        }
+        let kj = 0;
+        while kj < v.len() {
+            let k = at_u64(&v, kj);
+            let d: usize = ((k >> sh) as usize) & mask;
+            let p = at_u32(&count, d);
+            t[p as usize] = k;
+            count[d] = plus(p, 1);
+            kj = kj + 1;
+        }
+        discard(count);
+        // 原版 std::mem::swap(v, t)
+        let tmp = v;
+        v = t;
+        t = tmp;
+        from = plus(from, width);
+        left = minus(left, 1);
+    }
+    return VecPair { v: v, t: t };
+}
+
+/// Sorts `idx` by the `bits` bits of its keys from bit s0 up; with `both`, those from bit `low` of
+/// them up are the bits of the key from bit s1 up.
+// 原版 order_by(keys, (s0, bits), (s1, low), both, &mut idx, &mut v, &mut t) 元组参数摊平。
+fn order_by(keys: &Vec<u64>, s0: u32, bits: u32, s1: u32, low: u32, both: bool,
+    idx: Vec<usize>, v: Vec<u64>, t: Vec<u64>) -> OrderOut {
+    let one_u64: u64 = 1;
+    let mask: u64 = minus(lsh(one_u64, low as u64), 1);
+    let j = 0;
+    while j < idx.len() {
+        let i = at_usize(&idx, j);
+        let k = at_u64(keys, i);
+        let high: u64 = 0;
+        if both {
+            high = (k >> ((s1 & 63) as u64)) << ((low & 63) as u64);
+        }
+        v[j] = ((high | ((k >> ((s0 & 63) as u64)) & mask)) << 32) | (i as u64);
+        j = plus(j, 1);
+    }
+    let pair = radix(v, t, 32, bits);
+    let sorted_v = pair.v;
+    let sorted_t = pair.t;
+    // 原版 idx.clear()
+    while idx.len() > 0 {
+        let dropped = idx.pop();
+    }
+    let x = 0;
+    while x < sorted_v.len() {
+        idx.push((at_u64(&sorted_v, x) & 0xffffffff) as usize);
+        x = x + 1;
+    }
+    return OrderOut { idx: idx, v: sorted_v, t: sorted_t };
+}
+
+/// Stable sort permutation: the indices of `keys` in ascending key order. Insertion sort for short
+/// lists, a radix sort otherwise; no generic sort instantiations, which keeps the binary small.
+fn sort_order(keys: &Vec<u64>) -> Vec<usize> {
+    let n = keys.len();
+    let idx = iota(n);
+    if n <= 32 {
+        let i = 1;
+        while i < n {
+            let x = at_usize(&idx, i);
+            let kx = at_u64(keys, x);
+            let j = i;
+            while j > 0 && at_u64(keys, at_usize(&idx, j - 1)) > kx {
+                idx[j] = at_usize(&idx, j - 1);
+                j = j - 1;
+            }
+            idx[j] = x;
+            i = i + 1;
+        }
+        return idx;
+    }
+    // The bits that vary with the index below them. If those are more than 32, first the low half of
+    // the keys, then the high half.
+    let v: Vec<u64> = keys.clone();
+    let t: Vec<u64> = keys.clone();
+    let ranges = varying(keys);
+    let one_pass = plus(ranges.lo_bits, ranges.hi_bits) <= 32;
+    let bits0 = ranges.lo_bits;
+    if one_pass {
+        bits0 = plus(ranges.lo_bits, ranges.hi_bits);
+    }
+    let out1 = order_by(keys, ranges.lo_from, bits0, ranges.hi_from, ranges.lo_bits,
+        one_pass, idx, v, t);
+    idx = out1.idx;
+    v = out1.v;
+    t = out1.t;
+    if !one_pass {
+        let out2 = order_by(keys, ranges.hi_from, ranges.hi_bits, 0, 32, false, idx, v, t);
+        idx = out2.idx;
+        discard(out2.v);
+        discard(out2.t);
+        return idx;
+    }
+    discard(v);
+    discard(t);
+    return idx;
+}
+
+/// Sorts u64 keys ascending in place: insertion sort for short lists, a radix sort otherwise.
+// 原版 sort_keys(&mut Vec<u64>); owned + 返回。
+fn sort_keys(v: Vec<u64>) -> Vec<u64> {
+    let n = v.len();
+    if n <= 32 {
+        let i = 1;
+        while i < n {
+            let x = at_u64(&v, i);
+            let j = i;
+            while j > 0 && at_u64(&v, j - 1) > x {
+                v[j] = at_u64(&v, j - 1);
+                j = j - 1;
+            }
+            v[j] = x;
+            i = i + 1;
+        }
+        return v;
+    }
+    // Each pass writes all of t, so a copy does instead of zeros (no second vec! instance).
+    let t: Vec<u64> = v.clone();
+    let ranges = varying(&v);
+    let pair1 = radix(v, t, ranges.lo_from, ranges.lo_bits);
+    let pair2 = radix(pair1.v, pair1.t, ranges.hi_from, ranges.hi_bits);
+    discard(pair2.t);
+    return pair2.v;
+}
+
+/// Sort and dedup u64 keys in place.
+fn sort_dedup(v: Vec<u64>) -> Vec<u64> {
+    v = sort_keys(v);
+    let n = 0;
+    let i = 0;
+    while i < v.len() {
+        let k = at_u64(&v, i);
+        if n == 0 || at_u64(&v, minus(n, 1)) != k {
+            v[n] = k;
+            n = plus(n, 1);
+        }
+        i = i + 1;
+    }
+    // 原版 v.truncate(n)
+    while v.len() > n {
+        let dropped = v.pop();
+    }
+    return v;
+}
+
+/// Sort and dedup small u32 lists (insertion sort; falls back for long ones).
+fn sort_dedup_u32(v: Vec<u32>) -> Vec<u32> {
+    let n = v.len();
+    if n > 32 {
+        let ks: Vec<u64> = room<u64>(n);
+        let i = 0;
+        while i < v.len() {
+            ks.push(at_u32(&v, i) as u64);
+            i = i + 1;
+        }
+        ks = sort_dedup(ks);
+        while v.len() > 0 {
+            let dropped = v.pop();
+        }
+        let j = 0;
+        while j < ks.len() {
+            v.push(u32_in(at_u64(&ks, j)));
+            j = j + 1;
+        }
+        discard(ks);
+        return v;
+    }
+    let i = 1;
+    while i < n {
+        calm();
+        let x = at_u32(&v, i);
+        let j = i;
+        while j > 0 && at_u32(&v, j - 1) > x {
+            v[j] = at_u32(&v, j - 1);
+            j = j - 1;
+        }
+        v[j] = x;
+        i = i + 1;
+    }
+    let m = 0;
+    let k = 0;
+    while k < v.len() {
+        calm();
+        let x = at_u32(&v, k);
+        if m == 0 || at_u32(&v, minus(m, 1)) != x {
+            v[m] = x;
+            m = plus(m, 1);
+        }
+        k = plus(k, 1);
+    }
+    while v.len() > m {
+        let dropped = v.pop();
+    }
+    return v;
+}
+
+/// Does nothing, by a call: a loop with it is not unrolled or widened.
+fn calm() {
+}
+
+/// `b`, by a call: a loop that asks for what stays the same in it is not made twice, once for each
+/// answer.
+fn ask(b: bool) -> bool {
+    return b;
+}
+
+// 未移植清单:
+// - empty<T: Default + Drop>(&mut T): 需 Default 构造默认值, SLA 无 trait bound
+//   与默认构造 (报错见头注); 合龙时若 SLA 补 Default 再照抄。
+// - Put trait 本体 (ghost with_last + ensures 契约): SLA 无 trait/证明面,
+//   契约已降注释, put 函数照抄。
+// - 其余 math.rt 函数/类型全部移植 (V3/Mat/Rng 全方法, 排序族, 工具族)。
+
+// 探针: 点积/叉积/法线/变换/旋转/行列式/RNG 确定性/基数排序/fkey 已知值; 全对 exit 42
+fn main() -> i32 {
+    let a = vf(1.0, 2.0, 3.0);
+    let b = vf(4.0, 5.0, 6.0);
+    if a.dot(b) != 32.0 {
+        return 1;
+    }
+    let cr = a.cross(b);
+    if cr.x() != -3.0 || cr.y() != 6.0 || cr.z() != -3.0 {
+        return 2;
+    }
+    let tn = tri_normal(vf(0.0, 0.0, 0.0), vf(1.0, 0.0, 0.0), vf(0.0, 1.0, 0.0));
+    if tn.x() != 0.0 || tn.y() != 0.0 || tn.z() != 1.0 {
+        return 3;
+    }
+    if vf(3.0, 4.0, 0.0).len() != 5.0 {
+        return 4;
+    }
+    let unit = vf(3.0, 4.0, 0.0).norm();
+    if real_abs(unit.len() - 1.0) > 1e-12 {
+        return 5;
+    }
+    if vf(0.0, 0.0, 0.0).norm().z() != 1.0 {
+        return 6;
+    }
+    // 环法线: 单位正方形 CCW, Newell z = 2 (两倍面积)
+    let ring: Vec<V3> = Vec::new();
+    ring.push(vf(0.0, 0.0, 0.0));
+    ring.push(vf(1.0, 0.0, 0.0));
+    ring.push(vf(1.0, 1.0, 0.0));
+    ring.push(vf(0.0, 1.0, 0.0));
+    let rn = ring_normal(4, &ring);
+    if rn.x() != 0.0 || rn.y() != 0.0 || rn.z() != 2.0 {
+        return 7;
+    }
+    // 变换: translate(10,20,30) * scale(2,3,4) 作用于 (1,1,1) = (12,23,34)
+    let m = Mat::translate(vf(10.0, 20.0, 30.0)).mul(Mat::scale(vf(2.0, 3.0, 4.0)));
+    let p = m.point(vf(1.0, 1.0, 1.0));
+    if p.x() != 12.0 || p.y() != 23.0 || p.z() != 34.0 {
+        return 8;
+    }
+    let vec = m.vector(vf(1.0, 1.0, 1.0));
+    if vec.x() != 2.0 || vec.y() != 3.0 || vec.z() != 4.0 {
+        return 9;
+    }
+    if Mat::ident().det() != 1.0 {
+        return 10;
+    }
+    if Mat::scale(vf(2.0, 3.0, 4.0)).det() != 24.0 {
+        return 11;
+    }
+    // rot_z(90 度): (1,0,0) -> (0,1,0), sin_cos 清残差后精确
+    let rz = Mat::rot_z(deg(90.0)).point(vf(1.0, 0.0, 0.0));
+    if rz.x() != 0.0 || rz.y() != 1.0 || rz.z() != 0.0 {
+        return 12;
+    }
+    let eu = Mat::euler_deg(vf(0.0, 0.0, 90.0)).point(vf(1.0, 0.0, 0.0));
+    if eu.x() != 0.0 || eu.y() != 1.0 {
+        return 13;
+    }
+    let ax = axes();
+    if ax[0].x() != 1.0 || ax[1].y() != 1.0 || ax[2].z() != 1.0 {
+        return 14;
+    }
+    let pp = perp(vf(0.0, 0.0, 1.0));
+    if real_abs(pp.dot(vf(0.0, 0.0, 1.0))) > 1e-12 {
+        return 15;
+    }
+    if clamp(5.0, 0.0, 3.0) != 3.0 || clamp(-1.0, 0.0, 3.0) != 0.0 {
+        return 16;
+    }
+    // RNG: 同种子同序列, f 在 [0,1)
+    let r1 = Rng::new(42, 54);
+    let r2 = Rng::new(42, 54);
+    let s1 = r1.next_u32();
+    let s2 = r2.next_u32();
+    if s1.v != s2.v {
+        return 17;
+    }
+    // PCG32 参考序列 pcg32_srandom(42, 54) 首值
+    if s1.v != 0xa15c02b7 {
+        return 37;
+    }
+    let neg_key: u64 = 0x3fffffffffffffff;
+    if fkey(-2.0) != neg_key {
+        return 38;
+    }
+    let r3 = Rng::new(12345, 6789).start(7);
+    let i = 0;
+    while i < 30 {
+        let step = r3.f();
+        r3 = step.r;
+        if step.v[0] < 0.0 || step.v[0] >= 1.0 {
+            return 18;
+        }
+        i = i + 1;
+    }
+    if hash32(0) != 0 {
+        return 19;
+    }
+    if rev32(1) != 0x80000000 {
+        return 20;
+    }
+    // fkey: 保序 + 1.0 的位型
+    if fkey(-1.0) >= fkey(0.0) || fkey(0.0) >= fkey(1.0) {
+        return 21;
+    }
+    let one_key: u64 = 0xbff0000000000000;
+    if fkey(1.0) != one_key {
+        return 22;
+    }
+    if fkey(0.0) != fkey(-0.0) {
+        return 23;
+    }
+    if ekey(3, 7) != ekey(7, 3) || ekey(3, 7) != pkey(3, 7) {
+        return 24;
+    }
+    // 基数排序路径 (>32): 100..1 降序 -> 升序; sort_order 同
+    let keys: Vec<u64> = Vec::new();
+    let k = 100;
+    while k >= 1 {
+        keys.push(k as u64);
+        k = k - 1;
+    }
+    let order = sort_order(&keys);
+    if order.len() != 100 || order[0] != 99 || order[99] != 0 {
+        return 25;
+    }
+    let sorted = sort_keys(keys);
+    let j = 0;
+    while j < 100 {
+        if sorted[j] != (j + 1) as u64 {
+            return 26;
+        }
+        j = j + 1;
+    }
+    // sort_dedup / sort_dedup_u32 (含 >32 回退路径)
+    let dup: Vec<u64> = Vec::new();
+    dup.push(5);
+    dup.push(3);
+    dup.push(5);
+    dup.push(3);
+    dup.push(1);
+    let dd = sort_dedup(dup);
+    if dd.len() != 3 || dd[0] != 1 || dd[1] != 3 || dd[2] != 5 {
+        return 27;
+    }
+    let dup32: Vec<u32> = Vec::new();
+    let t = 50;
+    while t >= 1 {
+        dup32.push((t % 10) as u32);
+        t = t - 1;
+    }
+    let dd32 = sort_dedup_u32(dup32);
+    if dd32.len() != 10 || dd32[0] != 0 || dd32[9] != 9 {
+        return 28;
+    }
+    // 工具族: iota/back/cut_out/one/filled/lists/iota32
+    let io = back(iota(5));
+    if io[0] != 4 || io[4] != 0 {
+        return 29;
+    }
+    let cut = cut_out(iota32(5), 2);
+    match cut.x {
+        Some(x) => {
+            if x != 2 {
+                return 30;
+            }
+        }
+        None => {
+            return 31;
+        }
+    }
+    if cut.v.len() != 4 || cut.v[2] != 3 {
+        return 32;
+    }
+    if one(9)[0] != 9 {
+        return 33;
+    }
+    let fl = filled(3, 7);
+    if fl.len() != 3 || fl[2] != 7 {
+        return 34;
+    }
+    if lists(2).len() != 2 {
+        return 35;
+    }
+    if !ask(true) || ask(false) {
+        return 36;
+    }
+    calm();
+    return 42;
+}
