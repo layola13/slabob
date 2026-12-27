@@ -31,3 +31,19 @@ push/len/clone/remove/iter/pop）、format!、sqrt 等 f64 数学函数、Vec<[T
 方案见 SLA_GAPS「let/const 映射设计」：默认 let 不变 + let mut 接受 +
 局部 const 不可变 + @rattle_compat 文件开关（bob let→const）。
 属性语义调研：slabob-exp/attr-semantics.md；探针：probes2/RESULTS.md。
+
+## 第 2 轮（2026-12-27 17:52-17:56 CST，编译器内建映射落地）
+用户定版：映射设在编译器里、尽量兼容 Rattle 语法全集、bob 零改动。
+已落地（sla-clean 提取树，主线 7e23d572 基线）：
+- 属性 #[inline(never/always)]/#[cold]/#[unconfined]/#[total]/#[allow]/
+  #![targets] 解析接受+记录，未知属性响亮拒绝；#[derive(Drop)] 放行
+  标记（SLA 默认 drop），rattle 模式 derive(PartialOrd) 记录接受。
+- let mut 接受（=SLA let）；局部 const 不可变（赋值/&mut 响亮拒绝）；
+  @rattle_compat; 文件开关：let→const、let mut→let。
+- use 声明、ghost{...}、ensures/requires 契约解析记录（无证明器，
+  语义降级明示）；-> ! never 类型；if-let 脱糖 match。
+- test_sla 新增 slabob 7 例（1389→1396 预期）；本地全量 115s 超时
+  1218 ok/0 FAIL（全量走 GHA 口径）。
+直喂（@rattle_compat 前置，bob 原文件未改）：kernel/lib.rt 推进到
+92 行（*at 解引用赋值/get_mut Option 推断）；conv.rt 35 行 panic!；
+real.rt 16 行 tuple struct；at.rt 8 行 generic trait。
