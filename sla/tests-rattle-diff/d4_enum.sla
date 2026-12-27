@@ -1,0 +1,3 @@
+enum E { A(i32), B }
+fn val(e: E) -> i32 { match e { E::A(v) => { return v; }, E::B => { return 0; } } }
+fn main() -> i32 { return val(E::A(42)); }
