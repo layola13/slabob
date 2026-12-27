@@ -116,3 +116,38 @@ let 数组解构、let 未初始化、元组赋值、>>=、dyn Fn、
 泛型 impl、derive Copy opaque、\x 转义、SIMD 类型/宏、
 u128 宽度语义、None 推断）；P2 整程序面（跨模块类型/方法
 解析、mod 文件加载、String/Piece 文本面、cli::run 入口）。
+
+## 第 5 轮 C 线（2026-12-27 19:20 CST 起，println! + P1 parse 面）
+ocaml-sci 分支 xiaomao-sla-r5c=27647cf（基于主线 77e05a7，
+已推远程回读一致，未推主线）。bob 零改动。
+补齐：println!/print!/eprintln!/eprint!/format! 内建宏映射
+既有 println/format（{} / {:?}、println!() 裸换行；eprintln/
+eprint 暂写 stdout——SA 运行时无 stderr extern，明示有损）；
+match 字面/常量/char/字符串/bool/范围/or/元组/数组/
+Some(字面)/@绑定/守卫模式与 if-let 元组模式（parser 脱糖
+if 链，plain enum 臂保持原路径含 get/get_mut 脱糖与穷尽
+检查；非穷尽扩展 match 运行时 panic，非静态拒，明示）；
+let [a,b,c] 数组解构；let 未初始化（标量/字符串/Vec 注解
+零值，绑定可变待赋值，无注解/聚合注解 i64 占位使后续
+聚合赋值响亮类型错，不假映射）；元组/数组赋值（值先入
+合成 let，交换正确）；>>=/<<=/^= 复合赋值；dyn Fn/FnMut/
+FnOnce 与 impl Fn 类型（+Trait 界记录丢弃，参数使用仍响亮
+拒 closure parameters——函数指针传递未做）；\xHH/\u{...}
+字符串转义；u128/i128 与 SIMD 车道类型（f64x4 等）仅解析
+为 opaque 记录、算术响亮拒，不截断假映射（1u128 字面量仍
+响亮拒）。直喂新墙顺手补：嵌套块注释、0b/0o 进制字面量、
+b"" 空字节串、match 臂 return/break 体。
+验证：探针全 exit42/stdout 对照（println! hello 42 true 等）；
+test_sla 新增 14 例，--only-slabob 子集 74 过/7 败（7 败为
+77e05a7 基线既有，暂存对照确认；全量走 GHA 未跑）。Rattle
+oracle --unproved 差分：match 范围/复合赋值/let 数组解构
+双边 exit42 一致；println! oracle 无此宏（无 std），元组
+赋值 oracle codegen interface 缺失，SLA 侧均 exit42。
+直喂首错推进（原行）：anim 15->89、inset 22->180、
+flat 32->195、mesh 41->158、csg 176->231、cli 109->183；
+packed \x 已通、卡 const &[u8] 类型；gauge dyn Fn 已通、
+卡跨模块 V3；coat >>= 已通、卡 None 推断（语义墙显形）；
+blend/decimate 卡跨模块常量/At::at（B 线面）。
+剩余 P1：dyn Fn 函数指针传递语义、u128 宽度/SIMD 车道
+语义、enum 载荷内嵌扩展模式（Expr::Bin(op @ .., ..)）、
+slice rest 模式 [a, .., b]、None 推断、泛型 impl。
