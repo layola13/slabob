@@ -47,3 +47,19 @@ push/len/clone/remove/iter/pop）、format!、sqrt 等 f64 数学函数、Vec<[T
 直喂（@rattle_compat 前置，bob 原文件未改）：kernel/lib.rt 推进到
 92 行（*at 解引用赋值/get_mut Option 推断）；conv.rt 35 行 panic!；
 real.rt 16 行 tuple struct；at.rt 8 行 generic trait。
+
+## 第 3 轮（2026-12-27 18:00 CST 起）
+- 591bbb7 已推 layola13/ocaml-sci 分支 xiaomao-sla-rattle 并回读一致；
+  父提交即主线头 7e23d572，FF 推主线 xiaomao-sla=591bbb7 触发 GHA
+  sla-full-test run 52091824825（dispatch 被 token 403，靠 push 触发）。
+- P0 三路并发：A panic!/macro_rules、B tuple struct/generic trait/
+  derive(PartialOrd)、C &mut 参数形/for-in/Vec<[T;n]>/f64/元组返回。
+- P0 三路合并落地 ocaml-sci xiaomao-sla-rattle=cb76275（A d3e3521
+  panic!/macro_rules，conv 直喂 34->193 行；B a5bc5ba tuple struct/
+  generic trait/derive PartialOrd，at 7->62 行、real 14->19 行；
+  C cb76275 &mut 参数/for-in/Vec<[T;n]>/f64/元组返回，kernel 182 行全通）。
+  已推远程回读；主线 xiaomao-sla=591bbb7，GHA run 52091824825 success
+  （test_sla 1396 口径）。18:15 令后停全量/GHA，只小测试差分。
+- Rattle oracle 下载验 SHA f33002fb…，--unproved 单模块 5-48ms 不慢；
+  无 std 库 Vec/Option/panic! 不在作用域。demo 差分 6 例见
+  sla/tests-rattle-diff/RESULTS.md。禁止查证明（18:23 令）。
