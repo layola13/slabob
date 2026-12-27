@@ -1,0 +1,566 @@
+// slabob real: 照抄 bndrwe/bob src/real.rt (240 行, MIT, head 68960398)。
+// 原版: Bob 计算用的实数: 算术不留证明目标的 f64。纯 Rattle 里 f64 的
+// 每个 + - * / 都要证明结果非 NaN; 几何与光传输对一切输入许不了这个诺
+// (退化面没有法线), 故 Bob 算术经 MaybeNan<f64>, 其算子无前置条件。
+// 产生的 NaN 按 IEEE 754 携带, 要紧的检查 (闭合网格、有限像素) 看结果。
+//
+// 适配注记 (与原版的差异, 均属 SLA 缺口, 详见回报):
+// - struct Real(pub f64) 不成立: fields of type 'f64' are not in the
+//   sla unit 9 subset; type 别名亦不在子集。Real 即裸 f64, 方法展开为
+//   real_* 自由函数, 算子重载 (impl Add 等, trait impl 不在子集) 展开为
+//   real_add/real_sub/real_mul/real_div/real_rem/real_neg; Real 与 f64
+//   混合形与 Real-Real 形在裸 f64 下合并为同一函数; Assign 形改
+//   owned+返回值 real_add_assign(a, b) -> f64 等。wide/narrow 的
+//   MaybeNan 包装是恒等, 省略 (NaN 携带语义由 f64 硬件算术本身承担)。
+// - f64 方法面不存在 (method call on a value of type f64), extern "C"
+//   数学函数能编译但运行 trap exit 99 (未链接): sqrt/floor/sin/exp/ln
+//   等全部纯 SLA 实现 (Newton/级数/值域约减), 精度见各函数注记,
+//   大 |x| 的 sin/cos 值域约减精度低于 libm (单步 2pi 约减)。
+// - float remainder (%) 不在子集: real_rem 以 trunc(x/y) 式实现,
+//   大商时精度低于 fmod 的精确余数。
+// - to_f32 无对应物 (f32 is not in the sla unit 9 subset), 省略待补。
+// - Display: format! 不在子集, 以 real_print(x) (println "{}") 承担
+//   输出半边; 返回 String 的格式化待 SLA 补齐。
+// - of_usize 原版经 conv::ToF64, 本文件单文件编译内联 wide 拆分同式。
+// - f64->int cast 对 NaN 给 i64::MIN (实测), to_i64/to_usize 的
+//   NaN->0 与饱和均先行手写守卫, 不靠 cast。
+
+const REAL_ZERO: f64 = 0.0;
+const REAL_ONE: f64 = 1.0;
+
+// 内部常数 (原版经 std 数学函数, 这里写字面量)。
+const REAL_PI: f64 = 3.141592653589793;
+const REAL_LN2: f64 = 0.6931471805599453;
+
+// 字面量或另一浮点数造实数 (原版 pub const fn rl)。
+fn rl(x: f64) -> f64 {
+    return x;
+}
+
+fn real_get(x: f64) -> f64 {
+    return x;
+}
+
+// Display 半边: 以 "{}" 打印 (原版 fmt::Display 转调 f64 的 Display)。
+fn real_print(x: f64) {
+    println("{}", x);
+}
+
+// ---- 算子 (原版 operator! 展开 Add/Sub/Mul/Div + Rem + Neg) ----
+fn real_add(a: f64, b: f64) -> f64 { return a + b; }
+fn real_sub(a: f64, b: f64) -> f64 { return a - b; }
+fn real_mul(a: f64, b: f64) -> f64 { return a * b; }
+fn real_div(a: f64, b: f64) -> f64 { return a / b; }
+fn real_neg(a: f64) -> f64 { return -a; }
+
+// Assign 形 owned+返回值: a = real_add_assign(a, b)。
+fn real_add_assign(a: f64, b: f64) -> f64 { return a + b; }
+fn real_sub_assign(a: f64, b: f64) -> f64 { return a - b; }
+fn real_mul_assign(a: f64, b: f64) -> f64 { return a * b; }
+fn real_div_assign(a: f64, b: f64) -> f64 { return a / b; }
+
+fn real_is_nan(x: f64) -> bool {
+    return x != x;
+}
+
+fn real_is_finite(x: f64) -> bool {
+    let inf: f64 = 1.0 / 0.0;
+    return x == x && x < inf && x > -inf;
+}
+
+fn real_abs(x: f64) -> f64 {
+    if x < 0.0 {
+        return -x;
+    }
+    return x;
+}
+
+// trunc: 向零取整。|x| >= 2^52 时本身已是整数; NaN/inf 原样返回。
+fn real_trunc(x: f64) -> f64 {
+    if x != x {
+        return x;
+    }
+    if real_abs(x) >= 4503599627370496.0 {
+        return x;
+    }
+    if x == 0.0 {
+        return x;
+    }
+    let n: i64 = x as i64;
+    return n as f64;
+}
+
+fn real_floor(x: f64) -> f64 {
+    let t = real_trunc(x);
+    if x < t {
+        return t - 1.0;
+    }
+    return t;
+}
+
+fn real_ceil(x: f64) -> f64 {
+    let t = real_trunc(x);
+    if x > t {
+        return t + 1.0;
+    }
+    return t;
+}
+
+// round: 半值远离零 (Rust f64::round 语义)。
+fn real_round(x: f64) -> f64 {
+    let t = real_trunc(x);
+    let frac = x - t;
+    if frac >= 0.5 {
+        return t + 1.0;
+    }
+    if frac <= -0.5 {
+        return t - 1.0;
+    }
+    return t;
+}
+
+fn real_signum(x: f64) -> f64 {
+    if x != x {
+        return x;
+    }
+    if x > 0.0 {
+        return 1.0;
+    }
+    if x < 0.0 {
+        return -1.0;
+    }
+    // +-0: 以倒数符号区分 (Rust signum(-0.0) = -1.0)。
+    if 1.0 / x < 0.0 {
+        return -1.0;
+    }
+    return 1.0;
+}
+
+// sqrt: 值域缩放至 [1,4) 后 Newton 迭代 (双精度收敛)。
+// 负数 -> NaN, sqrt(-0.0) = -0.0, sqrt(inf) = inf。
+fn real_sqrt(x: f64) -> f64 {
+    if x != x || x < 0.0 {
+        return 0.0 / 0.0;
+    }
+    if x == 0.0 {
+        return x;
+    }
+    let inf: f64 = 1.0 / 0.0;
+    if x == inf {
+        return x;
+    }
+    let v = x;
+    let scale: f64 = 1.0;
+    while v >= 4.0 {
+        v = v / 4.0;
+        scale = scale * 2.0;
+    }
+    while v < 1.0 {
+        v = v * 4.0;
+        scale = scale / 2.0;
+    }
+    let y = (v + 1.0) / 2.0;
+    let i = 0;
+    while i < 10 {
+        y = (y + v / y) / 2.0;
+        i = i + 1;
+    }
+    return y * scale;
+}
+
+// of_usize: conv wide_f64 同式内联 (高低 32 位拆分)。
+fn real_of_usize(n: usize) -> f64 {
+    let x: u64 = n as u64;
+    if x <= 0xffffffff {
+        let lo: u32 = x as u32;
+        return lo as f64;
+    }
+    let hi: u32 = ((x >> 32) & 0xffffffff) as u32;
+    let lo: u32 = (x & 0xffffffff) as u32;
+    return (hi as f64) * 4294967296.0 + (lo as f64);
+}
+
+// 向零取整并饱和于 +-2^62, 使格点加小偏移永不溢出; NaN 给 0。
+// to_i64 出线转调 to_i64_in (原版注记: 内联饱和 cast 每处约 40 字节)。
+fn real_to_i64_in(x: f64) -> i64 {
+    if x != x {
+        return 0;
+    }
+    let c = x;
+    if x > 4.6e18 {
+        c = 4.6e18;
+    }
+    if x < -4.6e18 {
+        c = -4.6e18;
+    }
+    return c as i64;
+}
+
+fn real_to_i64(x: f64) -> i64 {
+    return real_to_i64_in(x);
+}
+
+// 向零取整并饱和于 0 与 usize::MAX; NaN 给 0。
+fn real_to_usize_in(x: f64) -> usize {
+    if x != x || x <= 0.0 {
+        return 0;
+    }
+    if x >= 18446744073709551616.0 {
+        let max: usize = 0xffffffffffffffff;
+        return max;
+    }
+    return x as usize;
+}
+
+fn real_to_usize(x: f64) -> usize {
+    return real_to_usize_in(x);
+}
+
+// rem: x - trunc(x/y)*y, 符号随 x (Rust % 语义)。
+fn real_rem(x: f64, y: f64) -> f64 {
+    if x != x || y != y || y == 0.0 {
+        return 0.0 / 0.0;
+    }
+    let inf: f64 = 1.0 / 0.0;
+    if x == inf || x == -inf {
+        return 0.0 / 0.0;
+    }
+    if y == inf || y == -inf {
+        return x;
+    }
+    let q = real_trunc(x / y);
+    return x - q * y;
+}
+
+fn real_rem_euclid(x: f64, m: f64) -> f64 {
+    let q = real_rem(x, m);
+    if q < REAL_ZERO {
+        return q + m;
+    }
+    return q;
+}
+
+fn real_min(a: f64, o: f64) -> f64 {
+    if o < a {
+        return o;
+    }
+    return a;
+}
+
+fn real_max(a: f64, o: f64) -> f64 {
+    if o > a {
+        return o;
+    }
+    return a;
+}
+
+// x^5, 如 powi(5) 的算法: x (x^2)^2。
+fn real_pow5(x: f64) -> f64 {
+    let s = x * x;
+    return x * (s * s);
+}
+
+fn real_powi(x: f64, e: i32) -> f64 {
+    let n: i64 = e as i64;
+    let base = x;
+    if n < 0 {
+        base = 1.0 / x;
+        n = -n;
+    }
+    let r: f64 = 1.0;
+    while n > 0 {
+        if n % 2 == 1 {
+            r = r * base;
+        }
+        n = n / 2;
+        if n > 0 {
+            base = base * base;
+        }
+    }
+    return r;
+}
+
+// exp: k = round(x/ln2) 约减 + Taylor + 2^k 缩放。
+fn real_exp(x: f64) -> f64 {
+    if x != x {
+        return x;
+    }
+    if x > 709.782712893384 {
+        return 1.0 / 0.0;
+    }
+    if x < -745.1332191019411 {
+        return 0.0;
+    }
+    let k = real_round(x / REAL_LN2);
+    let r = x - k * REAL_LN2;
+    let sum: f64 = 1.0;
+    let term: f64 = 1.0;
+    let i = 1;
+    while i <= 20 {
+        term = term * r / (i as f64);
+        sum = sum + term;
+        i = i + 1;
+    }
+    let n: i64 = k as i64;
+    while n > 0 {
+        sum = sum * 2.0;
+        n = n - 1;
+    }
+    while n < 0 {
+        sum = sum / 2.0;
+        n = n + 1;
+    }
+    return sum;
+}
+
+// ln: 缩放至 [sqrt(1/2), sqrt(2)) 后 atanh 级数。
+fn real_ln(x: f64) -> f64 {
+    if x != x || x < 0.0 {
+        return 0.0 / 0.0;
+    }
+    if x == 0.0 {
+        return -1.0 / 0.0;
+    }
+    let inf: f64 = 1.0 / 0.0;
+    if x == inf {
+        return x;
+    }
+    let m = x;
+    let e: i64 = 0;
+    while m >= 1.4142135623730951 {
+        m = m / 2.0;
+        e = e + 1;
+    }
+    while m < 0.7071067811865476 {
+        m = m * 2.0;
+        e = e - 1;
+    }
+    let z = (m - 1.0) / (m + 1.0);
+    let z2 = z * z;
+    let sum = z;
+    let term = z;
+    let i = 3;
+    while i <= 21 {
+        term = term * z2;
+        sum = sum + term / (i as f64);
+        i = i + 2;
+    }
+    return (e as f64) * REAL_LN2 + 2.0 * sum;
+}
+
+// sin/cos: 单步 2pi 约减至 [-pi, pi] 后 Taylor (递推项)。
+// 大 |x| 约减精度低于 libm, 登记为适配差异。
+fn real_reduce_pi(x: f64) -> f64 {
+    let two_pi = 2.0 * REAL_PI;
+    let k = real_round(x / two_pi);
+    return x - k * two_pi;
+}
+
+fn real_sin(x: f64) -> f64 {
+    if x != x {
+        return x;
+    }
+    let inf: f64 = 1.0 / 0.0;
+    if x == inf || x == -inf {
+        return 0.0 / 0.0;
+    }
+    let r = real_reduce_pi(x);
+    let sum = r;
+    let term = r;
+    let n = 1;
+    while n <= 18 {
+        let d: f64 = ((2 * n) * (2 * n + 1)) as f64;
+        term = -term * r * r / d;
+        sum = sum + term;
+        n = n + 1;
+    }
+    return sum;
+}
+
+fn real_cos(x: f64) -> f64 {
+    if x != x {
+        return x;
+    }
+    let inf: f64 = 1.0 / 0.0;
+    if x == inf || x == -inf {
+        return 0.0 / 0.0;
+    }
+    let r = real_reduce_pi(x);
+    let sum: f64 = 1.0;
+    let term: f64 = 1.0;
+    let n = 1;
+    while n <= 18 {
+        let d: f64 = ((2 * n - 1) * (2 * n)) as f64;
+        term = -term * r * r / d;
+        sum = sum + term;
+        n = n + 1;
+    }
+    return sum;
+}
+
+fn real_tan(x: f64) -> f64 {
+    return real_sin(x) / real_cos(x);
+}
+
+// atan: 倒数约减 + 两次半角恒等式后 Taylor。
+fn real_atan(x: f64) -> f64 {
+    if x != x {
+        return x;
+    }
+    let inf: f64 = 1.0 / 0.0;
+    if x == inf {
+        return REAL_PI / 2.0;
+    }
+    if x == -inf {
+        return -REAL_PI / 2.0;
+    }
+    if x < 0.0 {
+        return -real_atan(-x);
+    }
+    if x > 1.0 {
+        return REAL_PI / 2.0 - real_atan(1.0 / x);
+    }
+    let t = x / (1.0 + real_sqrt(1.0 + x * x));
+    t = t / (1.0 + real_sqrt(1.0 + t * t));
+    let t2 = t * t;
+    let sum = t;
+    let term = t;
+    let i = 3;
+    while i <= 21 {
+        term = -term * t2;
+        sum = sum + term / (i as f64);
+        i = i + 2;
+    }
+    return 4.0 * sum;
+}
+
+fn real_atan2(y: f64, x: f64) -> f64 {
+    if y != y || x != x {
+        return 0.0 / 0.0;
+    }
+    if x > 0.0 {
+        return real_atan(y / x);
+    }
+    if x < 0.0 {
+        if y >= 0.0 {
+            return real_atan(y / x) + REAL_PI;
+        }
+        return real_atan(y / x) - REAL_PI;
+    }
+    if y > 0.0 {
+        return REAL_PI / 2.0;
+    }
+    if y < 0.0 {
+        return -REAL_PI / 2.0;
+    }
+    return 0.0;
+}
+
+fn real_asin(x: f64) -> f64 {
+    if x != x || x > 1.0 || x < -1.0 {
+        return 0.0 / 0.0;
+    }
+    return real_atan2(x, real_sqrt(1.0 - x * x));
+}
+
+fn real_acos(x: f64) -> f64 {
+    if x != x || x > 1.0 || x < -1.0 {
+        return 0.0 / 0.0;
+    }
+    return real_atan2(real_sqrt(1.0 - x * x), x);
+}
+
+// powf: 整数指数走 powi; x > 0 走 exp(e ln x); 其余按 Rust 语义特判。
+fn real_powf(x: f64, e: f64) -> f64 {
+    if e == 0.0 {
+        return 1.0;
+    }
+    if x == 1.0 {
+        return 1.0;
+    }
+    if x != x || e != e {
+        return 0.0 / 0.0;
+    }
+    if real_trunc(e) == e && real_abs(e) < 2147483648.0 {
+        let n: i32 = e as i32;
+        return real_powi(x, n);
+    }
+    if x == 0.0 {
+        if e > 0.0 {
+            return 0.0;
+        }
+        return 1.0 / 0.0;
+    }
+    if x < 0.0 {
+        return 0.0 / 0.0;
+    }
+    let inf: f64 = 1.0 / 0.0;
+    if x == inf {
+        if e > 0.0 {
+            return inf;
+        }
+        return 0.0;
+    }
+    return real_exp(e * real_ln(x));
+}
+
+// 探针辅助 (非原版): 近似相等 |a-b| <= 1e-12。
+fn approx(a: f64, b: f64) -> bool {
+    return real_abs(a - b) <= 1.0e-12;
+}
+
+// 探针: 手算已知值, 全对 return 42, 错 return 不同码。
+fn main() -> i32 {
+    if rl(1.5) + rl(2.5) != 4.0 { return 1; }
+    if real_get(3.25) != 3.25 { return 2; }
+    if REAL_ZERO != 0.0 || REAL_ONE != 1.0 { return 3; }
+    if real_add(1.5, 2.5) != 4.0 || real_sub(1.5, 2.5) != -1.0 { return 4; }
+    if real_mul(2.0, 3.5) != 7.0 || real_div(7.0, 2.0) != 3.5 { return 5; }
+    if real_neg(2.5) != -2.5 { return 6; }
+    let acc: f64 = 1.0;
+    acc = real_add_assign(acc, 2.0);
+    acc = real_mul_assign(acc, 3.0);
+    acc = real_sub_assign(acc, 4.0);
+    acc = real_div_assign(acc, 5.0);
+    if acc != 1.0 { return 7; }
+    if real_of_usize(4294967297) != 4294967297.0 { return 8; }
+    // to_i64: 向零取整, 饱和 +-4.6e18, NaN -> 0。
+    if real_to_i64(2.9) != 2 || real_to_i64(-2.9) != -2 { return 9; }
+    if real_to_i64_in(1.0e30) != 4600000000000000000 { return 10; }
+    if real_to_i64(-1.0e30) != -4600000000000000000 { return 11; }
+    let nan: f64 = 0.0 / 0.0;
+    if real_to_i64(nan) != 0 || real_to_usize(nan) != 0 { return 12; }
+    if real_to_usize(3.9) != 3 || real_to_usize_in(-5.0) != 0 { return 13; }
+    let max_usize: usize = 0xffffffffffffffff;
+    if real_to_usize(1.0e30) != max_usize { return 14; }
+    if !real_is_nan(nan) || real_is_nan(1.0) { return 15; }
+    let inf: f64 = 1.0 / 0.0;
+    if real_is_finite(inf) || real_is_finite(nan) || !real_is_finite(-1.5) { return 16; }
+    if real_abs(-1.7) != 1.7 || real_abs(1.7) != 1.7 { return 17; }
+    if !approx(real_sqrt(2.0), 1.4142135623730951) { return 18; }
+    if real_sqrt(2.25) != 1.5 || !real_is_nan(real_sqrt(-1.0)) { return 19; }
+    if real_floor(-1.7) != -2.0 || real_ceil(-1.7) != -1.0 { return 20; }
+    if real_round(2.5) != 3.0 || real_round(-2.5) != -3.0 { return 21; }
+    if real_trunc(-1.7) != -1.0 || real_floor(1.7) != 1.0 { return 22; }
+    if real_signum(-3.0) != -1.0 || real_signum(0.0) != 1.0 { return 23; }
+    if !approx(real_sin(1.0), 0.8414709848078965) { return 24; }
+    if !approx(real_cos(1.0), 0.5403023058681397) { return 25; }
+    if !approx(real_tan(0.5), 0.5463024898437905) { return 26; }
+    if !approx(real_asin(0.5), 0.5235987755982989) { return 27; }
+    if !approx(real_acos(0.5), 1.0471975511965976) { return 28; }
+    if !approx(real_atan(1.0), 0.7853981633974483) { return 29; }
+    if !approx(real_atan2(1.0, -1.0), 2.356194490192345) { return 30; }
+    if !approx(real_exp(1.0), 2.718281828459045) { return 31; }
+    if !approx(real_ln(2.718281828459045), 1.0) { return 32; }
+    if !approx(real_powf(2.0, 0.5), 1.4142135623730951) { return 33; }
+    if real_pow5(2.0) != 32.0 { return 34; }
+    if real_powi(2.0, -3) != 0.125 || real_powi(3.0, 4) != 81.0 { return 35; }
+    if real_min(2.0, 3.0) != 2.0 || real_max(2.0, 3.0) != 3.0 { return 36; }
+    // min/max 的 NaN 行为照抄原版 if 形: min(1, NaN) = 1, min(NaN, 1) = NaN。
+    if real_min(1.0, nan) != 1.0 || !real_is_nan(real_min(nan, 1.0)) { return 37; }
+    if real_rem(5.5, 2.0) != 1.5 || real_rem(-5.5, 2.0) != -1.5 { return 38; }
+    if real_rem_euclid(-5.5, 2.0) != 0.5 || real_rem_euclid(5.5, 2.0) != 1.5 { return 39; }
+    if !approx(real_sin(REAL_PI / 2.0), 1.0) { return 40; }
+    if !approx(real_exp(real_ln(10.0)), 10.0) { return 41; }
+    return 42;
+}
