@@ -63,3 +63,6 @@ real.rt 16 行 tuple struct；at.rt 8 行 generic trait。
 - Rattle oracle 下载验 SHA f33002fb…，--unproved 单模块 5-48ms 不慢；
   无 std 库 Vec/Option/panic! 不在作用域。demo 差分 6 例见
   sla/tests-rattle-diff/RESULTS.md。禁止查证明（18:23 令）。
+- 第 4 轮 P0-D 0480133（Self/primitive impl/assoc type）+ P0-E 9e7215c
+  （&mut self 写回/builtin trait 分发/std 最小面）合并构建通过，
+  已推 xiaomao-sla-rattle=9e7215c 回读；主线仍 591bbb7（GHA 全量停令后未推主线）。
