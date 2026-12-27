@@ -47,3 +47,10 @@ push/len/clone/remove/iter/pop）、format!、sqrt 等 f64 数学函数、Vec<[T
 直喂（@rattle_compat 前置，bob 原文件未改）：kernel/lib.rt 推进到
 92 行（*at 解引用赋值/get_mut Option 推断）；conv.rt 35 行 panic!；
 real.rt 16 行 tuple struct；at.rt 8 行 generic trait。
+
+## 第 3 轮（2026-12-27 18:00 CST 起）
+- 591bbb7 已推 layola13/ocaml-sci 分支 xiaomao-sla-rattle 并回读一致；
+  父提交即主线头 7e23d572，FF 推主线 xiaomao-sla=591bbb7 触发 GHA
+  sla-full-test run 52091824825（dispatch 被 token 403，靠 push 触发）。
+- P0 三路并发：A panic!/macro_rules、B tuple struct/generic trait/
+  derive(PartialOrd)、C &mut 参数形/for-in/Vec<[T;n]>/f64/元组返回。
