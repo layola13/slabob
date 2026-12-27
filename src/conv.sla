@@ -1,0 +1,609 @@
+// slabob conv: 照抄 bndrwe/bob src/conv.rt (278 行, MIT, head 68960398)。
+// 原版: 对一切输入成立的数值类型转换。纯 Rattle 里 `n as f64` 要证明 n
+// 精确转换, `n as u32` 要证明装得下; 这里说明否则如何: 太大的计数按
+// 硬件舍入, 装不进目标的 panic (如 Rust u32::try_from(n).unwrap())。
+//
+// 适配注记 (与原版的差异, 均属 SLA 缺口, 详见回报):
+// - trait ToF64/ToU32/ToI64/ToUsize/Strict/Shift 与 macro_rules
+//   exact_f64!/wide_f64!/to_u32!/to_i64!/strict! 在 SLA 子集外,
+//   逐实例展开为具名自由函数: to_f64_u64 / to_f64_in_u64 / to_u32_i64 /
+//   plus_u32 / lsh_i64 等 (原版 x.f64() 即 to_f64_*(x))。
+// - u128 类型未声明 (type 'u128' is not declared): 以 struct U128
+//   { hi: u64, lo: u64 } 承担, 全部运算手写 hi/lo 进位/借位/长除。
+// - checked_add 等方法不在整数面 (methods exist only on struct/enum/
+//   Vec/map/set types): Strict 的溢出检查逐类型手写等价判据。
+// - Real 包装 (real.rt) 在 SLA 是裸 f64 (struct f64 字段被拒),
+//   wide_f64 的 Real(hi)*2^32+lo 即裸 f64 同式, 结果逐位相同。
+// - panic!("number out of range") -> panic(62),
+//   panic!("arithmetic overflow") -> panic(63); never -> void。
+// - usize 按 64 位 (本机实测 <<63 非零); 字面量超 i64 上限被拒,
+//   64 位全 1 写 0xffffffffffffffff。
+
+fn too_big() {
+    panic(62);
+}
+
+fn overflow() {
+    panic(63);
+}
+
+// u128 的承担形: 值 = hi * 2^64 + lo。
+struct U128 { hi: u64, lo: u64 }
+
+fn u128_new(hi: u64, lo: u64) -> U128 {
+    return U128 { hi: hi, lo: lo };
+}
+
+// ---- ToF64 ----
+// exact_f64!(u8, u16, u32, i32): 精确转换, f64 与 f64_in 同体。
+fn to_f64_u8(x: u8) -> f64 { return x as f64; }
+fn to_f64_in_u8(x: u8) -> f64 { return x as f64; }
+fn to_f64_u16(x: u16) -> f64 { return x as f64; }
+fn to_f64_in_u16(x: u16) -> f64 { return x as f64; }
+fn to_f64_u32(x: u32) -> f64 { return x as f64; }
+fn to_f64_in_u32(x: u32) -> f64 { return x as f64; }
+fn to_f64_i32(x: i32) -> f64 { return x as f64; }
+fn to_f64_in_i32(x: i32) -> f64 { return x as f64; }
+
+// wide_f64!(usize, u64): f64 出线转调 f64_in; f64_in 高低 32 位拆分,
+// 太大的计数按硬件舍入 (与原版同式, 逐位相同)。
+fn to_f64_in_u64(x: u64) -> f64 {
+    if x <= 0xffffffff {
+        let lo: u32 = x as u32;
+        return lo as f64;
+    }
+    let hi: u32 = ((x >> 32) & 0xffffffff) as u32;
+    let lo: u32 = (x & 0xffffffff) as u32;
+    return (hi as f64) * 4294967296.0 + (lo as f64);
+}
+
+fn to_f64_u64(x: u64) -> f64 {
+    return to_f64_in_u64(x);
+}
+
+fn to_f64_in_usize(x: usize) -> f64 {
+    return to_f64_in_u64(x as u64);
+}
+
+fn to_f64_usize(x: usize) -> f64 {
+    return to_f64_in_usize(x);
+}
+
+// ToF64 for i64: 绝对值走 wide 路径, 负号后加 (unsigned_abs 手写,
+// 整数无方法面; i64::MIN 的绝对值 2^63 在 u64 内成立)。
+fn to_f64_in_i64(x: i64) -> f64 {
+    let m: u64 = 0;
+    if x < 0 {
+        m = (0 - (x + 1)) as u64 + 1;
+    } else {
+        m = x as u64;
+    }
+    let r = to_f64_in_u64(m);
+    if x < 0 {
+        return -r;
+    }
+    return r;
+}
+
+fn to_f64_i64(x: i64) -> f64 {
+    return to_f64_in_i64(x);
+}
+
+// ToF64 for u128: hi * 2^64 + lo, f64_in 同 f64。
+fn to_f64_u128(x: U128) -> f64 {
+    return to_f64_u64(x.hi) * 18446744073709551616.0 + to_f64_u64(x.lo);
+}
+
+fn to_f64_in_u128(x: U128) -> f64 {
+    return to_f64_u128(x);
+}
+
+// ---- ToU32 ----
+// to_u32!(usize, u64, i64): 装不下 panic; u32 恒等; i32 查负。
+fn to_u32_in_u64(x: u64) -> u32 {
+    if x > 0xffffffff {
+        too_big();
+    }
+    return x as u32;
+}
+
+fn to_u32_u64(x: u64) -> u32 {
+    return to_u32_in_u64(x);
+}
+
+fn to_u32_in_usize(x: usize) -> u32 {
+    return to_u32_in_u64(x as u64);
+}
+
+fn to_u32_usize(x: usize) -> u32 {
+    return to_u32_in_usize(x);
+}
+
+fn to_u32_in_i64(x: i64) -> u32 {
+    if x < 0 || x > 4294967295 {
+        too_big();
+    }
+    return x as u32;
+}
+
+fn to_u32_i64(x: i64) -> u32 {
+    return to_u32_in_i64(x);
+}
+
+fn to_u32_u32(x: u32) -> u32 { return x; }
+fn to_u32_in_u32(x: u32) -> u32 { return x; }
+
+fn to_u32_in_i32(x: i32) -> u32 {
+    if x < 0 {
+        too_big();
+    }
+    return x as u32;
+}
+
+fn to_u32_i32(x: i32) -> u32 {
+    return to_u32_in_i32(x);
+}
+
+// ---- ToI64 ----
+// to_i64!(usize, u64): 超 i64::MAX panic; u32 直转。
+fn to_i64_u64(x: u64) -> i64 {
+    if x > 0x7fffffffffffffff {
+        too_big();
+    }
+    return x as i64;
+}
+
+fn to_i64_usize(x: usize) -> i64 {
+    return to_i64_u64(x as u64);
+}
+
+fn to_i64_u32(x: u32) -> i64 {
+    return x as i64;
+}
+
+// ---- ToUsize ----
+fn to_usize_i64(x: i64) -> usize {
+    if x < 0 {
+        too_big();
+    }
+    return x as usize;
+}
+
+fn to_usize_u64(x: u64) -> usize {
+    return x as usize;
+}
+
+fn to_usize_u32(x: u32) -> usize {
+    return x as usize;
+}
+
+// ---- Strict / Shift ----
+// 溢出即 panic 的整数算术, 如 Rust debug 构建。Bob 用在界依赖输入处
+// (面计数、顶点下标), 其余处证明。modulo/over 在除数为 0 时 panic;
+// up 是经调用的 +1 (带调用的循环不展开, 省字节); Shift 在移位计数
+// 超宽时 panic。checked_* 方法面缺失, 判据逐类型手写等价式。
+
+// strict!(usize, u64, u32, u8, ...) 无符号组 (u64 域判据 + 回 cast)。
+
+fn plus_usize(x: usize, y: usize) -> usize {
+    if (y as u64) > 0xffffffffffffffff - (x as u64) { overflow(); }
+    return ((x as u64) + (y as u64)) as usize;
+}
+fn minus_usize(x: usize, y: usize) -> usize {
+    if (y as u64) > (x as u64) { overflow(); }
+    return ((x as u64) - (y as u64)) as usize;
+}
+fn times_usize(x: usize, y: usize) -> usize {
+    if (x as u64) != 0 && (y as u64) > 0xffffffffffffffff / (x as u64) { overflow(); }
+    return ((x as u64) * (y as u64)) as usize;
+}
+fn modulo_usize(x: usize, y: usize) -> usize {
+    if (y as u64) == 0 { overflow(); }
+    return ((x as u64) % (y as u64)) as usize;
+}
+fn over_usize(x: usize, y: usize) -> usize {
+    if (y as u64) == 0 { overflow(); }
+    return ((x as u64) / (y as u64)) as usize;
+}
+fn up_usize(x: usize) -> usize {
+    let one: usize = 1;
+    return plus_usize(x, one);
+}
+
+fn plus_u64(x: u64, y: u64) -> u64 {
+    if (y as u64) > 0xffffffffffffffff - (x as u64) { overflow(); }
+    return ((x as u64) + (y as u64)) as u64;
+}
+fn minus_u64(x: u64, y: u64) -> u64 {
+    if (y as u64) > (x as u64) { overflow(); }
+    return ((x as u64) - (y as u64)) as u64;
+}
+fn times_u64(x: u64, y: u64) -> u64 {
+    if (x as u64) != 0 && (y as u64) > 0xffffffffffffffff / (x as u64) { overflow(); }
+    return ((x as u64) * (y as u64)) as u64;
+}
+fn modulo_u64(x: u64, y: u64) -> u64 {
+    if (y as u64) == 0 { overflow(); }
+    return ((x as u64) % (y as u64)) as u64;
+}
+fn over_u64(x: u64, y: u64) -> u64 {
+    if (y as u64) == 0 { overflow(); }
+    return ((x as u64) / (y as u64)) as u64;
+}
+fn up_u64(x: u64) -> u64 {
+    let one: u64 = 1;
+    return plus_u64(x, one);
+}
+
+fn plus_u32(x: u32, y: u32) -> u32 {
+    if (y as u64) > 4294967295 - (x as u64) { overflow(); }
+    return ((x as u64) + (y as u64)) as u32;
+}
+fn minus_u32(x: u32, y: u32) -> u32 {
+    if (y as u64) > (x as u64) { overflow(); }
+    return ((x as u64) - (y as u64)) as u32;
+}
+fn times_u32(x: u32, y: u32) -> u32 {
+    if (x as u64) != 0 && (y as u64) > 4294967295 / (x as u64) { overflow(); }
+    return ((x as u64) * (y as u64)) as u32;
+}
+fn modulo_u32(x: u32, y: u32) -> u32 {
+    if (y as u64) == 0 { overflow(); }
+    return ((x as u64) % (y as u64)) as u32;
+}
+fn over_u32(x: u32, y: u32) -> u32 {
+    if (y as u64) == 0 { overflow(); }
+    return ((x as u64) / (y as u64)) as u32;
+}
+fn up_u32(x: u32) -> u32 {
+    let one: u32 = 1;
+    return plus_u32(x, one);
+}
+
+fn plus_u8(x: u8, y: u8) -> u8 {
+    if (y as u64) > 255 - (x as u64) { overflow(); }
+    return ((x as u64) + (y as u64)) as u8;
+}
+fn minus_u8(x: u8, y: u8) -> u8 {
+    if (y as u64) > (x as u64) { overflow(); }
+    return ((x as u64) - (y as u64)) as u8;
+}
+fn times_u8(x: u8, y: u8) -> u8 {
+    if (x as u64) != 0 && (y as u64) > 255 / (x as u64) { overflow(); }
+    return ((x as u64) * (y as u64)) as u8;
+}
+fn modulo_u8(x: u8, y: u8) -> u8 {
+    if (y as u64) == 0 { overflow(); }
+    return ((x as u64) % (y as u64)) as u8;
+}
+fn over_u8(x: u8, y: u8) -> u8 {
+    if (y as u64) == 0 { overflow(); }
+    return ((x as u64) / (y as u64)) as u8;
+}
+fn up_u8(x: u8) -> u8 {
+    let one: u8 = 1;
+    return plus_u8(x, one);
+}
+
+// strict!(..., i64, i32, ...) 有符号组。i64 判据在 i64 域内不溢出地写;
+// times 走绝对值域 (限额随符号取 2^63 或 2^63-1);
+// modulo/over 另查 i64::MIN / -1 (checked_div/rem 均为 None)。
+fn plus_i64(x: i64, y: i64) -> i64 {
+    if y > 0 && x > 9223372036854775807 - y { overflow(); }
+    if y < 0 && x < -9223372036854775808 - y { overflow(); }
+    return x + y;
+}
+fn minus_i64(x: i64, y: i64) -> i64 {
+    if y < 0 && x > 9223372036854775807 + y { overflow(); }
+    if y > 0 && x < -9223372036854775808 + y { overflow(); }
+    return x - y;
+}
+fn abs_u64_i64(x: i64) -> u64 {
+    if x < 0 {
+        return (0 - (x + 1)) as u64 + 1;
+    }
+    return x as u64;
+}
+fn times_i64(x: i64, y: i64) -> i64 {
+    let limit: u64 = 0x7fffffffffffffff;
+    if (x < 0) != (y < 0) {
+        limit = 0x8000000000000000;
+    }
+    let a = abs_u64_i64(x);
+    let b = abs_u64_i64(y);
+    if a != 0 && b > limit / a { overflow(); }
+    return x * y;
+}
+fn modulo_i64(x: i64, y: i64) -> i64 {
+    if y == 0 { overflow(); }
+    if x == -9223372036854775808 && y == -1 { overflow(); }
+    return x % y;
+}
+fn over_i64(x: i64, y: i64) -> i64 {
+    if y == 0 { overflow(); }
+    if x == -9223372036854775808 && y == -1 { overflow(); }
+    return x / y;
+}
+fn up_i64(x: i64) -> i64 {
+    return plus_i64(x, 1);
+}
+
+// i32 组经 i64 域判据 (界 i32::MIN..=i32::MAX) 后回 cast。
+fn plus_i32(x: i32, y: i32) -> i32 {
+    let r: i64 = (x as i64) + (y as i64);
+    if r > 2147483647 || r < -2147483648 { overflow(); }
+    return r as i32;
+}
+fn minus_i32(x: i32, y: i32) -> i32 {
+    let r: i64 = (x as i64) - (y as i64);
+    if r > 2147483647 || r < -2147483648 { overflow(); }
+    return r as i32;
+}
+fn times_i32(x: i32, y: i32) -> i32 {
+    let r: i64 = (x as i64) * (y as i64);
+    if r > 2147483647 || r < -2147483648 { overflow(); }
+    return r as i32;
+}
+fn modulo_i32(x: i32, y: i32) -> i32 {
+    if y == 0 { overflow(); }
+    if x == -2147483648 && y == -1 { overflow(); }
+    return x % y;
+}
+fn over_i32(x: i32, y: i32) -> i32 {
+    if y == 0 { overflow(); }
+    if x == -2147483648 && y == -1 { overflow(); }
+    return x / y;
+}
+fn up_i32(x: i32) -> i32 {
+    return plus_i32(x, 1);
+}
+
+// Shift 组: 移位计数超宽 panic, 位溢出按 checked_shl/shr 语义截断。
+
+fn lsh_usize(x: usize, n: u32) -> usize {
+    if n >= 64 { overflow(); }
+    return x << n;
+}
+fn rsh_usize(x: usize, n: u32) -> usize {
+    if n >= 64 { overflow(); }
+    return x >> n;
+}
+
+fn lsh_u64(x: u64, n: u32) -> u64 {
+    if n >= 64 { overflow(); }
+    return x << n;
+}
+fn rsh_u64(x: u64, n: u32) -> u64 {
+    if n >= 64 { overflow(); }
+    return x >> n;
+}
+
+fn lsh_u32(x: u32, n: u32) -> u32 {
+    if n >= 32 { overflow(); }
+    return x << n;
+}
+fn rsh_u32(x: u32, n: u32) -> u32 {
+    if n >= 32 { overflow(); }
+    return x >> n;
+}
+
+fn lsh_u8(x: u8, n: u32) -> u8 {
+    if n >= 8 { overflow(); }
+    return x << n;
+}
+fn rsh_u8(x: u8, n: u32) -> u8 {
+    if n >= 8 { overflow(); }
+    return x >> n;
+}
+
+fn lsh_i64(x: i64, n: u32) -> i64 {
+    if n >= 64 { overflow(); }
+    return x << n;
+}
+fn rsh_i64(x: i64, n: u32) -> i64 {
+    if n >= 64 { overflow(); }
+    return x >> n;
+}
+
+fn lsh_i32(x: i32, n: u32) -> i32 {
+    if n >= 32 { overflow(); }
+    return x << n;
+}
+fn rsh_i32(x: i32, n: u32) -> i32 {
+    if n >= 32 { overflow(); }
+    return x >> n;
+}
+
+// strict!(..., u128) 组: U128 { hi, lo } 手写。plus/minus 进位借位判溢出;
+// times 以 32 位肢算全 256 位积, 高半非零即溢出;
+// over/modulo 逐位长除 (128 步); 移位分 hi/lo 两段。
+fn plus_u128(x: U128, y: U128) -> U128 {
+    let lo = x.lo + y.lo;
+    let carry: u64 = 0;
+    if lo < x.lo {
+        carry = 1;
+    }
+    if y.hi > 0xffffffffffffffff - x.hi - carry { overflow(); }
+    return U128 { hi: x.hi + y.hi + carry, lo: lo };
+}
+fn minus_u128(x: U128, y: U128) -> U128 {
+    if x.hi < y.hi || (x.hi == y.hi && x.lo < y.lo) { overflow(); }
+    let borrow: u64 = 0;
+    if x.lo < y.lo {
+        borrow = 1;
+    }
+    return U128 { hi: x.hi - y.hi - borrow, lo: x.lo - y.lo };
+}
+fn limb_u128(x: U128, i: u64) -> u64 {
+    if i == 0 { return x.lo & 0xffffffff; }
+    if i == 1 { return x.lo >> 32; }
+    if i == 2 { return x.hi & 0xffffffff; }
+    return x.hi >> 32;
+}
+fn times_u128(x: U128, y: U128) -> U128 {
+    let acc: Vec<u64> = Vec::new();
+    let k = 0;
+    while k < 8 {
+        acc.push(0);
+        k = k + 1;
+    }
+    let i = 0;
+    while i < 4 {
+        let carry: u64 = 0;
+        let j = 0;
+        while j < 4 {
+            let t = acc[i + j] + limb_u128(x, i) * limb_u128(y, j) + carry;
+            acc[i + j] = t & 0xffffffff;
+            carry = t >> 32;
+            j = j + 1;
+        }
+        acc[i + 4] = acc[i + 4] + carry;
+        i = i + 1;
+    }
+    if acc[4] != 0 || acc[5] != 0 || acc[6] != 0 || acc[7] != 0 {
+        overflow();
+    }
+    return U128 { hi: acc[3] * 4294967296 + acc[2], lo: acc[1] * 4294967296 + acc[0] };
+}
+fn u128_is_zero(x: U128) -> bool {
+    return x.hi == 0 && x.lo == 0;
+}
+fn u128_ge(x: U128, y: U128) -> bool {
+    return x.hi > y.hi || (x.hi == y.hi && x.lo >= y.lo);
+}
+fn u128_sub_wrap(x: U128, y: U128) -> U128 {
+    let borrow: u64 = 0;
+    if x.lo < y.lo {
+        borrow = 1;
+    }
+    return U128 { hi: x.hi - y.hi - borrow, lo: x.lo - y.lo };
+}
+fn divmod_u128(x: U128, y: U128) -> U128 {
+    // 返回商; 余数由 modulo_u128 经 x - q*y 得 (适配: 元组返回不支持)。
+    if u128_is_zero(y) { overflow(); }
+    let q = U128 { hi: 0, lo: 0 };
+    let r = U128 { hi: 0, lo: 0 };
+    let i: i64 = 127;
+    while i >= 0 {
+        let bit: u64 = 0;
+        if i >= 64 {
+            bit = (x.hi >> (i - 64) as u32) & 1;
+        } else {
+            bit = (x.lo >> i as u32) & 1;
+        }
+        r = U128 { hi: (r.hi << 1) | (r.lo >> 63), lo: (r.lo << 1) | bit };
+        if u128_ge(r, y) {
+            r = u128_sub_wrap(r, y);
+            if i >= 64 {
+                q = U128 { hi: q.hi | (1 << (i - 64) as u32), lo: q.lo };
+            } else {
+                q = U128 { hi: q.hi, lo: q.lo | (1 << i as u32) };
+            }
+        }
+        i = i - 1;
+    }
+    return q;
+}
+fn over_u128(x: U128, y: U128) -> U128 {
+    return divmod_u128(x, y);
+}
+fn modulo_u128(x: U128, y: U128) -> U128 {
+    let q = divmod_u128(x, y);
+    return u128_sub_wrap(x, times_u128(q, y));
+}
+fn up_u128(x: U128) -> U128 {
+    return plus_u128(x, U128 { hi: 0, lo: 1 });
+}
+fn lsh_u128(x: U128, n: u32) -> U128 {
+    if n >= 128 { overflow(); }
+    if n == 0 { return x; }
+    if n >= 64 {
+        return U128 { hi: x.lo << (n - 64), lo: 0 };
+    }
+    return U128 { hi: (x.hi << n) | (x.lo >> (64 - n)), lo: x.lo << n };
+}
+fn rsh_u128(x: U128, n: u32) -> U128 {
+    if n >= 128 { overflow(); }
+    if n == 0 { return x; }
+    if n >= 64 {
+        return U128 { hi: 0, lo: x.hi >> (n - 64) };
+    }
+    return U128 { hi: x.hi >> n, lo: (x.lo >> n) | (x.hi << (64 - n)) };
+}
+
+// 探针: 手算已知值, 全对 return 42, 错 return 不同码。
+// (too_big/overflow panic 路径不在探针内跑, exit 分别为 190/191。)
+fn main() -> i32 {
+    let a8: u8 = 255;
+    if to_f64_u8(a8) != 255.0 || to_f64_in_u8(a8) != 255.0 { return 1; }
+    let a16: u16 = 65535;
+    if to_f64_u16(a16) != 65535.0 { return 2; }
+    let a32: u32 = 4294967295;
+    if to_f64_u32(a32) != 4294967295.0 { return 3; }
+    let ai32: i32 = -2147483648;
+    if to_f64_i32(ai32) != -2147483648.0 { return 4; }
+    // wide: 2^32 + 1 精确; u64::MAX 舍入到 2^64。
+    let w: u64 = 4294967297;
+    if to_f64_u64(w) != 4294967297.0 { return 5; }
+    let wmax: u64 = 0xffffffffffffffff;
+    if to_f64_in_u64(wmax) != 18446744073709551616.0 { return 6; }
+    let ws: usize = 4294967297;
+    if to_f64_usize(ws) != 4294967297.0 { return 7; }
+    let neg: i64 = -9223372036854775808;
+    if to_f64_i64(neg) != -9223372036854775808.0 { return 8; }
+    if to_f64_in_i64(-3) != -3.0 { return 9; }
+    // u128: hi=1,lo=5 -> 2^64 + 5 舍入到 2^64; hi=0,lo=7 -> 7。
+    if to_f64_u128(u128_new(1, 5)) != 18446744073709551616.0 { return 10; }
+    if to_f64_in_u128(u128_new(0, 7)) != 7.0 { return 11; }
+    if to_u32_u64(4294967295) != 4294967295 { return 12; }
+    if to_u32_in_i64(17) != 17 || to_u32_i32(9) != 9 { return 13; }
+    if to_u32_u32(5) != 5 || to_u32_in_usize(6) != 6 { return 14; }
+    if to_i64_u64(9223372036854775807) != 9223372036854775807 { return 15; }
+    if to_i64_u32(3) != 3 || to_i64_usize(4) != 4 { return 16; }
+    if to_usize_i64(8) != 8 || to_usize_u64(9) != 9 || to_usize_u32(10) != 10 { return 17; }
+    // Strict 无符号组
+    if plus_u32(4000000000, 294967295) != 4294967295 { return 18; }
+    if minus_u8(200, 55) != 145 { return 19; }
+    let t64: u64 = 0xffffffff00000000;
+    if times_u64(4294967296, 4294967295) != t64 { return 20; }
+    if modulo_usize(100, 7) != 2 || over_usize(100, 7) != 14 { return 21; }
+    if up_u32(41) != 42 || up_u8(0) != 1 || up_u64(0) != 1 || up_usize(0) != 1 { return 22; }
+    // Strict 有符号组
+    if plus_i64(-5, 5) != 0 || minus_i64(-5, -5) != 0 { return 23; }
+    if times_i64(-6, 7) != -42 || times_i64(neg, 1) != neg { return 24; }
+    if modulo_i64(-100, 7) != -2 || over_i64(-100, 7) != -14 { return 25; }
+    if plus_i32(2147483647, 0) != 2147483647 { return 26; }
+    if times_i32(-46340, 46340) != -2147395600 { return 27; }
+    if modulo_i32(-100, 7) != -2 || over_i32(100, -7) != -14 { return 28; }
+    if up_i64(-1) != 0 || up_i32(-1) != 0 { return 29; }
+    // Shift 组
+    let top: u64 = 0x8000000000000000;
+    if lsh_u64(1, 63) != top { return 30; }
+    if rsh_i64(-16, 2) != -4 { return 31; }
+    if lsh_u8(200, 1) != 144 { return 32; }
+    if rsh_u32(0x80000000, 31) != 1 { return 33; }
+    if lsh_i32(-1, 31) != -2147483648 { return 34; }
+    if rsh_usize(16, 2) != 4 || lsh_usize(3, 4) != 48 { return 35; }
+    // u128 组: (2^64 + 5) + (2^64 - 5) = 2^65; 借位; 乘法; 长除; 移位。
+    let almost: u64 = 0xfffffffffffffffb;
+    let p = plus_u128(u128_new(1, 5), u128_new(0, almost));
+    if p.hi != 2 || p.lo != 0 { return 36; }
+    let d = minus_u128(u128_new(1, 0), u128_new(0, 1));
+    if d.hi != 0 || d.lo != wmax { return 37; }
+    let m = times_u128(u128_new(1, 5), u128_new(0, 3));
+    if m.hi != 3 || m.lo != 15 { return 38; }
+    let q = over_u128(u128_new(1, 5), u128_new(0, 3));
+    // (2^64+5)/3 = 6148914691236517207 余 0? 2^64 mod 3 = 1, (1+5) mod 3 = 0。
+    if q.hi != 0 || q.lo != 6148914691236517207 { return 39; }
+    let r = modulo_u128(u128_new(1, 6), u128_new(0, 3));
+    if r.hi != 0 || r.lo != 1 { return 40; }
+    let s1 = lsh_u128(u128_new(0, 1), 65);
+    if s1.hi != 2 || s1.lo != 0 { return 41; }
+    let s2 = rsh_u128(u128_new(2, 0), 65);
+    if s2.hi != 0 || s2.lo != 1 { return 43; }
+    let s3 = lsh_u128(u128_new(0, top), 1);
+    if s3.hi != 1 || s3.lo != 0 { return 44; }
+    let u = up_u128(u128_new(0, wmax));
+    if u.hi != 1 || u.lo != 0 { return 45; }
+    return 42;
+}
