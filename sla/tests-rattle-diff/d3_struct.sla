@@ -1,3 +1,2 @@
 struct P { x: i32, y: i32 }
-impl P { fn sum(&self) -> i32 { return self.x + self.y; } }
-fn main() -> i32 { let p = P { x: 40, y: 2 }; return p.sum(); }
+fn main() -> i32 { let p = P { x: 40, y: 2 }; return p.x + p.y; }
