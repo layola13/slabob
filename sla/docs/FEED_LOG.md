@@ -66,3 +66,262 @@ real.rt 16 行 tuple struct；at.rt 8 行 generic trait。
 - 第 4 轮 P0-D 0480133（Self/primitive impl/assoc type）+ P0-E 9e7215c
   （&mut self 写回/builtin trait 分发/std 最小面）合并构建通过，
   已推 xiaomao-sla-rattle=9e7215c 回读；主线仍 591bbb7（GHA 全量停令后未推主线）。
+
+## 第 4 轮单模块直喂（2026-12-27 18:53 CST 起，子任务 C）
+口径：@rattle_compat 内存前置、bob 原文件零改动、单模块 build；
+首错行=原文件行（报告行-1）。无 main 模块 rc=0 只证明声明面
+parse/lower 通过（fallback 链接无 _start），非执行证明。
+基线（9e7215c 二进制）30 模块首墙几乎全是跨模块宏
+free!(340)/put!(257)/words!/cat!/matches!/assert! 未定义；
+注意宏展开整文件先行，旧轮次首错行掩盖了宏墙之前的 parse 错，
+宏墙拆除后首错行回退是真墙显形，非退步。
+
+修复三单元（ocaml-sci xiaomao-sla-rattle 本地 8307d49，叠在
+A 线 bear 合并 fc9cedb 上；远程仍 9e7215c，推流待链统一，
+未替 A 推其合并）：
+- P0-F 内建宏回退（用户 macro_rules! 定义优先，整程序 main.rt
+  定义不被遮）：assert!/matches!(or-pattern 拆臂+guard)/vec!
+  真语义；free!/put!→unit、cat!/words!→""、w!→0、t!/m! 保字面
+  的单模块 stub（明示有损，整程序由真定义接管）。
+- P0-G char/byte 字面量词法（'{'} / b'.' / b"..."，lifetime
+  不受影响）；rattle 模式未知大写类型/泛型 opaque（glob 导入
+  的 Mesh/V3/Real）；type alias/pub use/static 记录跳过，
+  alias 名登记 opaque。u128 不假映射（截断语义错，留档）。
+- P0-H struct 字段 shorthand、loop{}→while true、{break}/
+  {continue} 无分号尾、mod name; 记录跳过、闭包块体、
+  fn/方法/字段关键字名（fn go）。
+验证：探针 p_p0f/p_p0g/p_p0h 均 exit42；远程树副本合并构建
+bin/main.exe+test/test_sla.exe 编译通过（test_sla 新增 8 例、
+改旧 2 例：w! 内建、闭包块体接受）；全量 test_sla 未跑
+（内存可用 <1GB，走 GHA 口径）。
+
+直喂结果（模块 总行 首错行 首错构造）：
+kernel/lib 182 全通；at 201 全通；real 240 全通；
+main 114→113 cli::run 未解析（mod; 已跳过）；
+conv 278→278 u128 类型；packed 10→7 字节串 \x 转义；
+gauge 83→63 dyn Fn 类型；coat 122→80 >>= 复合赋值；
+blend 263→181 let cut; 未初始化；mend 211→171 None 推断；
+anim 359→15 字符串模式；flat 330→32 常量模式 JOIN；
+inset 345→22 char 模式；ops 3032→125 char 模式；
+cli 1841→109 Some(5) 字面载荷模式；read 1008→115 字面模式；
+export 1846→281 if-let 元组模式；decimate 480→151 let [a,b,c]；
+mesh 2910→41 let [r,g,b]；csg 4178→176 元组赋值 (lo,hi)=..；
+math 745→9 / rig 763→18 / lang 6142→90 / files 952→96
+derive(Copy) opaque 字段类型；unwrap 431→23 struct V3 未声明；
+uv 493→149 impl<'a> Near<'a>；draw 1545→24 f64x4 SIMD 类型；
+render 5400→178 simd_swizzle!；num 485→123 1u128；
+text 678→26 u128。
+剩余分档：P1 parse 面（match 字面/常量/元组/切片模式、
+let 数组解构、let 未初始化、元组赋值、>>=、dyn Fn、
+泛型 impl、derive Copy opaque、\x 转义、SIMD 类型/宏、
+u128 宽度语义、None 推断）；P2 整程序面（跨模块类型/方法
+解析、mod 文件加载、String/Piece 文本面、cli::run 入口）。
+
+## 第 5 轮 C 线（2026-12-27 19:20 CST 起，println! + P1 parse 面）
+ocaml-sci 分支 xiaomao-sla-r5c=27647cf（基于主线 77e05a7，
+已推远程回读一致，未推主线）。bob 零改动。
+补齐：println!/print!/eprintln!/eprint!/format! 内建宏映射
+既有 println/format（{} / {:?}、println!() 裸换行；eprintln/
+eprint 暂写 stdout——SA 运行时无 stderr extern，明示有损）；
+match 字面/常量/char/字符串/bool/范围/or/元组/数组/
+Some(字面)/@绑定/守卫模式与 if-let 元组模式（parser 脱糖
+if 链，plain enum 臂保持原路径含 get/get_mut 脱糖与穷尽
+检查；非穷尽扩展 match 运行时 panic，非静态拒，明示）；
+let [a,b,c] 数组解构；let 未初始化（标量/字符串/Vec 注解
+零值，绑定可变待赋值，无注解/聚合注解 i64 占位使后续
+聚合赋值响亮类型错，不假映射）；元组/数组赋值（值先入
+合成 let，交换正确）；>>=/<<=/^= 复合赋值；dyn Fn/FnMut/
+FnOnce 与 impl Fn 类型（+Trait 界记录丢弃，参数使用仍响亮
+拒 closure parameters——函数指针传递未做）；\xHH/\u{...}
+字符串转义；u128/i128 与 SIMD 车道类型（f64x4 等）仅解析
+为 opaque 记录、算术响亮拒，不截断假映射（1u128 字面量仍
+响亮拒）。直喂新墙顺手补：嵌套块注释、0b/0o 进制字面量、
+b"" 空字节串、match 臂 return/break 体。
+验证：探针全 exit42/stdout 对照（println! hello 42 true 等）；
+test_sla 新增 14 例，--only-slabob 子集 74 过/7 败（7 败为
+77e05a7 基线既有，暂存对照确认；全量走 GHA 未跑）。Rattle
+oracle --unproved 差分：match 范围/复合赋值/let 数组解构
+双边 exit42 一致；println! oracle 无此宏（无 std），元组
+赋值 oracle codegen interface 缺失，SLA 侧均 exit42。
+直喂首错推进（原行）：anim 15->89、inset 22->180、
+flat 32->195、mesh 41->158、csg 176->231、cli 109->183；
+packed \x 已通、卡 const &[u8] 类型；gauge dyn Fn 已通、
+卡跨模块 V3；coat >>= 已通、卡 None 推断（语义墙显形）；
+blend/decimate 卡跨模块常量/At::at（B 线面）。
+剩余 P1：dyn Fn 函数指针传递语义、u128 宽度/SIMD 车道
+语义、enum 载荷内嵌扩展模式（Expr::Bin(op @ .., ..)）、
+slice rest 模式 [a, .., b]、None 推断、泛型 impl。
+
+## 第 5 轮 B 线整程序拼接（2026-12-27 19:20 CST 起）
+ocaml-sci 分支 xiaomao-sla-r5b=7f87061（基于 77e05a7，
+未含 C 线 27647cf；协调员合并后首错再推进），已推远程
+回读一致；未推 xiaomao-sla 主线。
+实现（lib/sla/sla_rattle_mod.ml 新增）：
+- mod name; 文件加载：同目录 name.rt/.sla、stem 目录
+  name.rt（render->render/draw）、name/mod.rt；inline
+  mod 持有全部 decl 种类（struct/enum/trait/impl/const/
+  use/type/static 记录跳过），decl 名按模块前缀 mangle，
+  68 组跨模块重名共存。
+- 整树 union type surface seed 逐文件 parse，根
+  macro_rules!（cat!/words!/put!/free!/w!/t!/m! 真体）
+  注入每模块（单模块 stub 不再遮）；#[allow]+局部 use
+  语句接受（宏体面）。
+- use 解析：别名/glob（源序首个）/self 模块别名/
+  pub use re-export（fixpoint）；crate::/super::/self::/
+  平路径（heat::/cold::/cli::run）最长模块前缀解析；
+  限定 struct-lit/枚举变体/类型/trait/impl 目标路径
+  编码后由 resolver 改写；trait 身份前缀
+  __slabob_trait_<mangled>__ 保持区分（at::At 与
+  at::cold::At 不混）；局部绑定遮蔽模块名。
+- sla build 直喂 .rt crate 根（bob 零改动，隐含
+  @rattle_compat）；rattle 源绕 defcache（模块依赖
+  不在 cache key）；无 mod 文件可解析时回退单模块
+  直喂旧行为（内存源/拷贝根不变）；.rt 根缺模块响亮错。
+- 记录限：type alias/static 为 opaque 名（右值未建模）、
+  glob 歧义取源序首个、fn 内 use 入文件作用域、
+  可见性不强制、@import 与整程序并存时走旧路。
+验证：合成多模块 crate（重名/glob/别名/self/子目录
+submodule/inline mod+super/根宏/限定构造）exit41；
+bob real.rt 子集整程序（Real 加法）exit42；SLA inline
+mod+using 扩展回归 exit42；test_sla 新增整程序 1 例
+（全量走 GHA，本地未跑）。
+bob 整程序（main.rt 零改动直喂）：27 模块全部加载，
+首错 anim.rt:15 字符串 match 模式——C 线 P1 parse 面
+（本分支基线未含 C 线合并）。逐模块整程序口径首错
+（根宏+union seed，单模块子集）：real 全通构建；
+mend/unwrap parse 全通、卡 free! 真体 crate::math::empty
+（子集缺 math，整程序有）；at 卡 Span &T 返回借用
+证明（P0-E 记录墙）；cli/lang 卡 w! 体 u128、read 推进
+76->115 字面模式；其余同第 4 轮 P1 表（anim/inset/
+ops 字符串/char 模式、blend let 未初始化、coat >>=
+后新墙、decimate/mesh let 数组解构、csg 元组赋值、
+export if-let 元组模式、flat 常量模式、gauge dyn Fn、
+conv/text u128、num 1u128、packed \x 转义、render
+simd_swizzle!、uv 泛型 impl、math/rig/files derive
+Copy opaque 字段）。冒烟（--help/spec）待 C 线合并后
+整程序编译过再跑，本轮未达。
+
+## 第 5 轮 A 线（GHA 修红挂账 + 小批量语法差分，19:34 改优先序）
+GHA 修红停：36 FAIL 根因=P0-D block_diverges 把 return 算发散、
+普通函数调用后语句全丢（void/borrow Fallthrough 5、async 段
+13、executor array 103s/exit235、executor vec 挂死 807s+ 即
+15m 超时慢例）。已修 never 分析/&mut 降级拒绝（param.pmut）/
+using-ext 链式推断/文案期望/epoch33，推 ocaml-sci 分支
+xiaomao-sla-r5a=1b20e73（本地 607342b+84ae564+bc52e47 同 tree）；
+run 52101550254 实测 1450 过/10 败（36->10、无超时），余 10
+已修并推 1b20e73，其 GHA run 52102339256 按 19:34 令停查挂账，
+未推主线，协调员合并后以主线 GHA 为准。
+小批量差分（oracle --unproved vs SLA r5c，同源构造 12 例，
+详 sla/tests-rattle-diff/RESULTS-R5A.md）：双通 p11 @绑定范围；
+SLA 独通 p02 enum 守卫/p03 None 返回推断/p10 derive Copy
+（oracle 无 std/线性 drop）；SLA 真缺口 p04 泛型 impl、p05
+lifetime impl、p06 dyn Fn 传递、p07 u128、p08 const &[u8]、
+p09 while-let None 推断、p12 元组数组字面量。
+新补齐 slice rest 模式 [a, .., b]/[rest @ ..]（p01 oracle
+exit42、SLA 原拒）：本地分支 xiaomao-sla-r5a-diff=efb67da
+（基于 r5c 27647cf，未推远程），test_sla --only-slabob
+75 过/7 败（基线 74/7）。
+
+## 第 5 轮 D 线（r5b+r5c 合并 + 小批量差分，19:34 令）
+ocaml-sci 分支 xiaomao-sla-r5d（基于 77e05a7，未推主线，
+主线仍 77e05a7 回读确认）：合并提交 4872711（r5b 7f87061
++ r5c 27647cf，冲突 2 处：sla_parser 类型名 qname 与 C 线
+u128/SIMD 分支并存、test_sla 两组用例并列），子集
+--only-slabob 75 过/7 败（7 为 77e05a7 基线既有）。
+整程序首错推进：anim:15 字符串模式 -> anim:89 赋值块尾
+-> anim:156 参数解构 -> anim:179 derive(Copy) 跨模块
+字段 -> cli 模块 t! 宏体 [u8; S.1]（const 元组字段作
+数组长度 + const fn squeeze/first<const N> 打包，
+const-eval 墙，下一大件）。
+批1 375f6a8：赋值块尾无分号、enum 载荷内嵌扩展模式
+（E::Bin(op @ 2..=5, x)/字面载荷/Some(x @ V::Str(n))）、
+slice rest [a, .., b]（注：A 线 efb67da 另有 [rest @ ..]
+binder 形未推版，合并时择一，D 线无 binder）、
+const &[u8] 字节串（物化数组 const、传 &[u8] 参/len/索引）。
+批2 cd3d27c：参数解构 [a,b,c]: [T;3]/(a,b): (T,T)
+（方法元组参连带修 async 使用检测漏 Impl 签名）、
+let-else 块尾 return、None 推断（同块后续 x=Some(v)/
+x=Option 表达式/renew(&mut x, Some(v)) 扫描）、泛型
+impl 展开（impl<T> Wrap<T> 内在/trait、泛型 enum，
+mono 按实例化展开；具体目标泛型 trait impl 仍响亮拒）。
+批3 6f6da5f：derive(Copy) 嵌套 struct/enum/泛型字段
+（rattle 模式信任源 derive、plain SLA 须字段类型先
+derive Copy、mono 泛型实例化递归布局查）、数组长度
+常量名 [[T; STACK]]/[[0; KEPT]]（同文件 int const
+prescan 简单表达式，跨模块长度 const 响亮拒）。
+差分（Rattle --unproved vs SLA，探针 r5d-probes/）：
+双通 exit42 赋值块尾/参数解构；双边一致 40 enum 字面
+载荷；SLA 独通 exit42 嵌套元组解构、enum @范围、
+slice rest、const &[u8]、let-else、None 推断、泛型
+impl、derive Copy 嵌套、数组长度 const（oracle 无
+std/Clone/Option、ref_slice lang item、线性 drop、
+元组 codegen interface 缺失，均为 oracle 局限）。
+未做记账：dyn Fn 传递语义（闭包内联展开、无函数指针/
+间接调用面，SA 级大件）、t!/w!/m! const-eval 打包
+（u128 pack/message 同墙）、slice rest binder、
+跨模块数组长度 const。test_sla --only-slabob
+83 过/7 败（基线 7 败不变）；全量走 GHA 未跑（19:34
+令小批量）。每批已推 xiaomao-sla-r5d 并回读一致
+（头 6f6da5f）。
+
+## 第 6 轮收尾（2026-12-27 20:06 CST 起，const 合并 + 整程序 parse 面）
+口径：小批量差分、bob 零改动、不查证明、不全量本地、
+全量只走 GHA、&mut 返回冻结。
+- const-eval 线 c899884（基线 r5d 6f6da5f）合入
+  xiaomao-sla-r6（头 8713c2b epoch35，GHA 52105372015
+  全绿）：merge 99b5c92 + epoch36 9eb6a73，子集
+  --only-slabob 101/0，fine-token Git Data 推远程主线
+  xiaomao-sla 回读一致，GHA run 52106115703 全绿
+  （含 defcache）。
+- 整程序首错推进（bob main.rt 零改动直喂，逐墙小批量）：
+  cli:183 match arm 赋值体（0 => o.json = true /
+  (o.json, o.full) = (true, true) / 复合赋值 / 链式）
+  -> cli:446 Result<(), Fail> unit 类型/值（i64 word）
+  -> cli:448 |mut f| 闭包参数 -> cli:500 let-else
+  enum 模式（剩余块包进 match 臂，绑定作用域正确；
+  String 载荷 match 提取走不通故用此形，探针 exit42）
+  -> cli:1544 |&i| ref 闭包参数 -> cli:1574 char=u32
+  -> csg:231 while-let Some((id, mut ps)) 元组 binder
+  -> csg:1814 (i..j).rev() 降序脱糖（探针 exit34 算术对）
+  -> csg:1957 闭包返回标注 -> csg:3176 闭包元组解构
+  参数 -> csg:3432 0.0f64 浮点后缀 -> export:417
+  derive(Copy) &'a str 字段（rattle 信任源 derive）
+  -> export:419 Xml<'a> 纯 lifetime 类型参数
+  -> export:1712 数组元素块表达式 -> export:1734
+  嵌套数组类型（仅 rattle；const 数组 lowering 仍墙）
+  -> files:398 usize::MAX { } 不吞 struct lit
+  -> lang:90 derive(Copy) &'a Tok ref 字段
+  -> lang:1530 泛型方法 fn fail<T>（parse 面通，
+  mono 实例化未做，调用仍响亮拒 T 未绑定）
+  -> const-eval 步数上限 4M->64M（m! 扫描 MESSAGES，
+  整程序 1.2s）-> lang:2500 while-let Some(enum 模式)
+  -> lang:2959 .map(Some) 构造器作函数值（闭包脱糖）
+  -> lang:3183 let [a, b] = v else 切片 let-else
+  -> math:373 .map(u32::swap_bytes) assoc 函数作值
+  -> math:443 T: Default + Drop 多界
+  -> math:474 ghost/ensures 证明面跳过（不查证明）
+  -> read:444 self.values(k, 3) 非 map values()
+  -> ops:988 for &(x, y) binder ref 模式
+  -> render:178 simd_swizzle! 占位调用（车道语义未建模，
+  lowering 响亮拒）-> render:730 struct 解构 let
+  -> render:1631 binder 名 go / 表达式 go（rattle 普通名）
+  -> render:3442 数组 binder .. rest（尾索引从 len 倒算）
+  -> render:5394 Vec::<u8>::new() turbofish assoc call
+  -> text:238 impl Piece for &'a &'b str 嵌套引用目标
+  -> text:442 &'a std::io::Error 限定引用目标
+  -> text:456 self.0.0 链式元组字段（词法拆分）
+  -> text:573 u8x32 SIMD 类型名。
+- 结果：bob 整程序 parse 全模块通过，首错进入
+  lowering：at.rt:35 Span::span 引用返回不证明借用
+  receiver（P0-E 记录墙，&T 返回只建模真借用）。
+  这是语义墙非 parse 墙；dyn Fn 函数指针传递、
+  u128 余项、SIMD 车道语义、泛型方法 mono 实例化、
+  const 数组、lifetime impl 语义均记账未做。
+- 落地：2b2c1f0 epoch37 推主线回读一致，子集
+  --only-slabob 103/0（新增 2 例 exit42：match arm
+  赋值/unit/let-else/rev/char、闭包 mut/ref/返回标注/
+  浮点后缀/ref 解构）；GHA run 52107602148 红
+  （test_sla 全量 3 例 plain 回归：while-let 扩展模式、
+  多界类型参数误放 plain），本地二分定位后 scope 到
+  rattle 模式，c31d65c epoch38 推主线回读一致，
+  GHA 全量复跑见主线 run。
