@@ -66,3 +66,53 @@ real.rt 16 行 tuple struct；at.rt 8 行 generic trait。
 - 第 4 轮 P0-D 0480133（Self/primitive impl/assoc type）+ P0-E 9e7215c
   （&mut self 写回/builtin trait 分发/std 最小面）合并构建通过，
   已推 xiaomao-sla-rattle=9e7215c 回读；主线仍 591bbb7（GHA 全量停令后未推主线）。
+
+## 第 4 轮单模块直喂（2026-12-27 18:53 CST 起，子任务 C）
+口径：@rattle_compat 内存前置、bob 原文件零改动、单模块 build；
+首错行=原文件行（报告行-1）。无 main 模块 rc=0 只证明声明面
+parse/lower 通过（fallback 链接无 _start），非执行证明。
+基线（9e7215c 二进制）30 模块首墙几乎全是跨模块宏
+free!(340)/put!(257)/words!/cat!/matches!/assert! 未定义；
+注意宏展开整文件先行，旧轮次首错行掩盖了宏墙之前的 parse 错，
+宏墙拆除后首错行回退是真墙显形，非退步。
+
+修复三单元（ocaml-sci xiaomao-sla-rattle 本地 8307d49，叠在
+A 线 bear 合并 fc9cedb 上；远程仍 9e7215c，推流待链统一，
+未替 A 推其合并）：
+- P0-F 内建宏回退（用户 macro_rules! 定义优先，整程序 main.rt
+  定义不被遮）：assert!/matches!(or-pattern 拆臂+guard)/vec!
+  真语义；free!/put!→unit、cat!/words!→""、w!→0、t!/m! 保字面
+  的单模块 stub（明示有损，整程序由真定义接管）。
+- P0-G char/byte 字面量词法（'{'} / b'.' / b"..."，lifetime
+  不受影响）；rattle 模式未知大写类型/泛型 opaque（glob 导入
+  的 Mesh/V3/Real）；type alias/pub use/static 记录跳过，
+  alias 名登记 opaque。u128 不假映射（截断语义错，留档）。
+- P0-H struct 字段 shorthand、loop{}→while true、{break}/
+  {continue} 无分号尾、mod name; 记录跳过、闭包块体、
+  fn/方法/字段关键字名（fn go）。
+验证：探针 p_p0f/p_p0g/p_p0h 均 exit42；远程树副本合并构建
+bin/main.exe+test/test_sla.exe 编译通过（test_sla 新增 8 例、
+改旧 2 例：w! 内建、闭包块体接受）；全量 test_sla 未跑
+（内存可用 <1GB，走 GHA 口径）。
+
+直喂结果（模块 总行 首错行 首错构造）：
+kernel/lib 182 全通；at 201 全通；real 240 全通；
+main 114→113 cli::run 未解析（mod; 已跳过）；
+conv 278→278 u128 类型；packed 10→7 字节串 \x 转义；
+gauge 83→63 dyn Fn 类型；coat 122→80 >>= 复合赋值；
+blend 263→181 let cut; 未初始化；mend 211→171 None 推断；
+anim 359→15 字符串模式；flat 330→32 常量模式 JOIN；
+inset 345→22 char 模式；ops 3032→125 char 模式；
+cli 1841→109 Some(5) 字面载荷模式；read 1008→115 字面模式；
+export 1846→281 if-let 元组模式；decimate 480→151 let [a,b,c]；
+mesh 2910→41 let [r,g,b]；csg 4178→176 元组赋值 (lo,hi)=..；
+math 745→9 / rig 763→18 / lang 6142→90 / files 952→96
+derive(Copy) opaque 字段类型；unwrap 431→23 struct V3 未声明；
+uv 493→149 impl<'a> Near<'a>；draw 1545→24 f64x4 SIMD 类型；
+render 5400→178 simd_swizzle!；num 485→123 1u128；
+text 678→26 u128。
+剩余分档：P1 parse 面（match 字面/常量/元组/切片模式、
+let 数组解构、let 未初始化、元组赋值、>>=、dyn Fn、
+泛型 impl、derive Copy opaque、\x 转义、SIMD 类型/宏、
+u128 宽度语义、None 推断）；P2 整程序面（跨模块类型/方法
+解析、mod 文件加载、String/Piece 文本面、cli::run 入口）。
