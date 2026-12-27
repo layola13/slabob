@@ -151,3 +151,52 @@ blend/decimate 卡跨模块常量/At::at（B 线面）。
 剩余 P1：dyn Fn 函数指针传递语义、u128 宽度/SIMD 车道
 语义、enum 载荷内嵌扩展模式（Expr::Bin(op @ .., ..)）、
 slice rest 模式 [a, .., b]、None 推断、泛型 impl。
+
+## 第 5 轮 B 线整程序拼接（2026-12-27 19:20 CST 起）
+ocaml-sci 分支 xiaomao-sla-r5b=7f87061（基于 77e05a7，
+未含 C 线 27647cf；协调员合并后首错再推进），已推远程
+回读一致；未推 xiaomao-sla 主线。
+实现（lib/sla/sla_rattle_mod.ml 新增）：
+- mod name; 文件加载：同目录 name.rt/.sla、stem 目录
+  name.rt（render->render/draw）、name/mod.rt；inline
+  mod 持有全部 decl 种类（struct/enum/trait/impl/const/
+  use/type/static 记录跳过），decl 名按模块前缀 mangle，
+  68 组跨模块重名共存。
+- 整树 union type surface seed 逐文件 parse，根
+  macro_rules!（cat!/words!/put!/free!/w!/t!/m! 真体）
+  注入每模块（单模块 stub 不再遮）；#[allow]+局部 use
+  语句接受（宏体面）。
+- use 解析：别名/glob（源序首个）/self 模块别名/
+  pub use re-export（fixpoint）；crate::/super::/self::/
+  平路径（heat::/cold::/cli::run）最长模块前缀解析；
+  限定 struct-lit/枚举变体/类型/trait/impl 目标路径
+  编码后由 resolver 改写；trait 身份前缀
+  __slabob_trait_<mangled>__ 保持区分（at::At 与
+  at::cold::At 不混）；局部绑定遮蔽模块名。
+- sla build 直喂 .rt crate 根（bob 零改动，隐含
+  @rattle_compat）；rattle 源绕 defcache（模块依赖
+  不在 cache key）；无 mod 文件可解析时回退单模块
+  直喂旧行为（内存源/拷贝根不变）；.rt 根缺模块响亮错。
+- 记录限：type alias/static 为 opaque 名（右值未建模）、
+  glob 歧义取源序首个、fn 内 use 入文件作用域、
+  可见性不强制、@import 与整程序并存时走旧路。
+验证：合成多模块 crate（重名/glob/别名/self/子目录
+submodule/inline mod+super/根宏/限定构造）exit41；
+bob real.rt 子集整程序（Real 加法）exit42；SLA inline
+mod+using 扩展回归 exit42；test_sla 新增整程序 1 例
+（全量走 GHA，本地未跑）。
+bob 整程序（main.rt 零改动直喂）：27 模块全部加载，
+首错 anim.rt:15 字符串 match 模式——C 线 P1 parse 面
+（本分支基线未含 C 线合并）。逐模块整程序口径首错
+（根宏+union seed，单模块子集）：real 全通构建；
+mend/unwrap parse 全通、卡 free! 真体 crate::math::empty
+（子集缺 math，整程序有）；at 卡 Span &T 返回借用
+证明（P0-E 记录墙）；cli/lang 卡 w! 体 u128、read 推进
+76->115 字面模式；其余同第 4 轮 P1 表（anim/inset/
+ops 字符串/char 模式、blend let 未初始化、coat >>=
+后新墙、decimate/mesh let 数组解构、csg 元组赋值、
+export if-let 元组模式、flat 常量模式、gauge dyn Fn、
+conv/text u128、num 1u128、packed \x 转义、render
+simd_swizzle!、uv 泛型 impl、math/rig/files derive
+Copy opaque 字段）。冒烟（--help/spec）待 C 线合并后
+整程序编译过再跑，本轮未达。
