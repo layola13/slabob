@@ -26,3 +26,8 @@ PartialEq/Eq/Hash/Default)（@derive 形）；Drop/inline/unconfined/total/cold 
 不通：元组类型/返回、if-let（unit7 子集外响亮拒）、&[T] 切片参数（ref 传 plain 参拒）、
 for-in 集合（只整数范围）、tuple struct、let-else、let 解构、Vec::sort（方法面
 push/len/clone/remove/iter/pop）、format!、sqrt 等 f64 数学函数、Vec<[T;n]>。
+
+## 第 1 轮设计（2026-12-27 17:52 CST 用户 let/const 映射）
+方案见 SLA_GAPS「let/const 映射设计」：默认 let 不变 + let mut 接受 +
+局部 const 不可变 + @rattle_compat 文件开关（bob let→const）。
+属性语义调研：slabob-exp/attr-semantics.md；探针：probes2/RESULTS.md。

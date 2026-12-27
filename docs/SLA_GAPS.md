@@ -35,3 +35,19 @@ owned Vec 参数变异后返回、单文件 build 全内存 SA。
 
 macro_rules、f64 数学函数面、字符串格式化/解析、文件 IO、递归枚举 drop、
 HashMap 面、迭代器链（for t in tris 现改下标 while）。
+
+## let/const 映射设计（用户 2026-12-27 17:52 CST 定版）
+
+用户口径：「默认这次 let mut = let，如果它 let = 我们的 const?」
+bob 数据：let 简单绑定约 3820、let mut 2119、const 大写项 179。
+Rattle/Rust 形：let 默认不可变、let mut 可变；SLA 定版 let 默认可变。
+
+兼容设计（不破现有 .sla 与 test_sla 1389）：
+1. 默认模式不变：SLA `let x = v;` 仍默认可变；新增接受 `let mut x = v;`
+   （语义与 let 等同）；新增局部 `const x [: ty] = v;` 不可变绑定——
+   对其赋值/字段/下标写入、&mut 借用响亮拒绝（const 语义）。
+2. 文件级 Rattle 兼容开关 `@rattle_compat;`（声明位置，bob 直喂时由
+   喂入脚本在内存中前置，不改 bob 源码文件）：开关后 `let` 解析为
+   const 式不可变绑定、`let mut` 解析为普通可变 let，与 bob 语义 1:1。
+3. AST 新增 Let_const stmt（不改 Let 形状，93 处构造点零扰动）；
+   lowering 注册不可变名集，赋值 place 根与 &mut 借用根命中即响亮报错。
