@@ -1,0 +1,231 @@
+// slabob kernel: 照抄 bndrwe/bob kernel/src/lib.rt (MIT, head 68960398)。
+// 原版带 Rattle 契约 (ensures/ghost/#[total]) 并由证明器验证; SLA 无证明器,
+// 契约降为注释, 语义逐函数照抄。is_closed 是 "watertight: ok" 背后的检查;
+// glb 按 glTF 2.0 规格排布二进制容器。
+//
+// 适配注记 (与原版的唯一差异, 均登记 docs/SLA_GAPS.md):
+// - tris: &[[u32;3]] -> &Vec<[u32;3]> (SLA 切片形待核)
+// - keys.sort_unstable() -> 手写插入排序 sort_u64 (SLA Vec 排序面待核)
+// - extend_from_slice -> 逐个 push; Vec::with_capacity -> Vec::new + push
+// - get_mut -> 下标检查后直接读写
+
+// 原版 tris: &[[u32;3]]; Vec<定长数组> 不在 SLA 子集 (G3), 用 struct Tri 代替
+struct Tri { a: u32, b: u32, c: u32 }
+
+// One directed edge from a to b, as a single number.
+fn pack(a: u32, b: u32) -> u64 {
+    return (a as u64) * 4294967296 + (b as u64);
+}
+
+// The same edge, run the other way.
+fn flip(edge: u64) -> u64 {
+    return (edge % 4294967296) * 4294967296 + edge / 4294967296;
+}
+
+// The three directed edges of each triangle, in order.
+fn edges(tris: &Vec<Tri>) -> Vec<u64> {
+    let out: Vec<u64> = Vec::new();
+    let i = 0;
+    while i < tris.len() {
+        let t = tris[i];
+        out.push(pack(t.a, t.b));
+        out.push(pack(t.b, t.c));
+        out.push(pack(t.c, t.a));
+        i = i + 1;
+    }
+    return out;
+}
+
+// Whether every corner names one of the first vertex_count vertices.
+fn in_range(tris: &Vec<Tri>, vertex_count: u32) -> bool {
+    let i = 0;
+    while i < tris.len() {
+        let t = tris[i];
+        if t.a >= vertex_count || t.b >= vertex_count || t.c >= vertex_count {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// 插入排序 (原版 sort_unstable 的占位; 结果同为升序, 稳定性无关)
+fn sort_u64(v: Vec<u64>) -> Vec<u64> {
+    let i = 1;
+    while i < v.len() {
+        let key = v[i];
+        let j = i;
+        while j > 0 && v[j - 1] > key {
+            v[j] = v[j - 1];
+            j = j - 1;
+        }
+        v[j] = key;
+        i = i + 1;
+    }
+    return v;
+}
+
+// For each of count vertices, where the edges that leave it start in sorted.
+fn starts(sorted: &Vec<u64>, count: u64) -> Vec<u64> {
+    let out: Vec<u64> = Vec::new();
+    let k = 0;
+    while k < count {
+        out.push(0);
+        k = k + 1;
+    }
+    let i = sorted.len();
+    while i > 0 {
+        i = i - 1;
+        let v = sorted[i] / 4294967296;
+        if v < count {
+            out[v] = i;
+        }
+    }
+    return out;
+}
+
+
+// Whether the triangles form closed, edge-manifold surfaces.
+fn is_closed(tris: &Vec<Tri>, vertex_count: u32) -> bool {
+    if !in_range(tris, vertex_count) {
+        return false;
+    }
+    let keys = edges(tris);
+    keys = sort_u64(keys);
+    let i = 1;
+    while i < keys.len() {
+        if keys[i - 1] == keys[i] {
+            return false;
+        }
+        i = i + 1;
+    }
+    let next = starts(&keys, vertex_count as u64);
+    let j = 0;
+    while j < keys.len() {
+        let back = flip(keys[j]);
+        if back == keys[j] {
+            return false;
+        }
+        // meets() 内联: &mut 参数面未通 (见 SLA_GAPS G2)
+        let v = back / 4294967296;
+        if v >= next.len() {
+            return false;
+        }
+        let at = next[v];
+        if at >= keys.len() {
+            return false;
+        }
+        next[v] = at + 1;
+        if keys[at] != back {
+            return false;
+        }
+        j = j + 1;
+    }
+    return true;
+}
+
+// value as four bytes, lowest first.
+fn push_u32(out: Vec<u8>, value: u32) -> Vec<u8> {
+    let b0: u32 = value % 256;
+    let b1: u32 = value / 256 % 256;
+    let b2: u32 = value / 65536 % 256;
+    out.push(b0 as u8);
+    out.push(b1 as u8);
+    out.push(b2 as u8);
+    let b3: u32 = value / 16777216;
+    out.push(b3 as u8);
+    return out;
+}
+
+// Appends fill until the length is a multiple of four.
+fn pad(bytes: Vec<u8>, fill: u8) -> Vec<u8> {
+    while bytes.len() % 4 != 0 {
+        bytes.push(fill);
+    }
+    return bytes;
+}
+
+// A GLB file: 12-byte header, padded JSON, zero-padded BIN chunk when nonempty.
+// None past the format's limit of 2^32 - 1 bytes.
+fn glb(json: Vec<u8>, bin: Vec<u8>) -> Option<Vec<u8>> {
+    if json.len() > 4000000000 || bin.len() > 4000000000 {
+        return None;
+    }
+    json = pad(json, 32);
+    bin = pad(bin, 0);
+    let has_bin = bin.len() != 0;
+    let bin_bytes = 0;
+    if has_bin {
+        bin_bytes = 8 + bin.len();
+    }
+    let total = 12 + 8 + json.len() + bin_bytes;
+    if total > 4294967295 {
+        return None;
+    }
+    let out: Vec<u8> = Vec::new();
+    out = push_u32(out, 0x46546C67);
+    out = push_u32(out, 2);
+    out = push_u32(out, total as u32);
+    out = push_u32(out, json.len() as u32);
+    out = push_u32(out, 0x4E4F534A);
+    let i = 0;
+    while i < json.len() {
+        out.push(json[i]);
+        i = i + 1;
+    }
+    if !has_bin {
+        return Some(out);
+    }
+    out = push_u32(out, bin.len() as u32);
+    out = push_u32(out, 0x004E4942);
+    let k = 0;
+    while k < bin.len() {
+        out.push(bin[k]);
+        k = k + 1;
+    }
+    return Some(out);
+}
+
+// 探针: 四面体闭合=1, 开口=0, glb 头长校验; 全对 exit 42
+fn main() -> i32 {
+    let tet: Vec<Tri> = Vec::new();
+    tet.push(Tri { a: 0, b: 2, c: 1 });
+    tet.push(Tri { a: 0, b: 1, c: 3 });
+    tet.push(Tri { a: 1, b: 2, c: 3 });
+    tet.push(Tri { a: 2, b: 0, c: 3 });
+    if !is_closed(&tet, 4) {
+        return 1;
+    }
+    let open: Vec<Tri> = Vec::new();
+    open.push(Tri { a: 0, b: 1, c: 2 });
+    if is_closed(&open, 3) {
+        return 2;
+    }
+    if is_closed(&tet, 3) {
+        return 3;
+    }
+    let json: Vec<u8> = Vec::new();
+    json.push(123);
+    json.push(125);
+    let bin: Vec<u8> = Vec::new();
+    bin.push(1);
+    let g = glb(json, bin);
+    match g {
+        Some(bytes) => {
+            // 12 头 + 8 + 4(json pad) + 8 + 4(bin pad) = 36
+            if bytes.len() != 36 {
+                return 4;
+            }
+            if bytes[0] != 0x67 || bytes[1] != 0x6C || bytes[2] != 0x54 || bytes[3] != 0x46 {
+                return 5;
+            }
+            if bytes[8] != 36 {
+                return 6;
+            }
+        }
+        None => {
+            return 7;
+        }
+    }
+    return 42;
+}
