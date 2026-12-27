@@ -200,3 +200,24 @@ conv/text u128、num 1u128、packed \x 转义、render
 simd_swizzle!、uv 泛型 impl、math/rig/files derive
 Copy opaque 字段）。冒烟（--help/spec）待 C 线合并后
 整程序编译过再跑，本轮未达。
+
+## 第 5 轮 A 线（GHA 修红挂账 + 小批量语法差分，19:34 改优先序）
+GHA 修红停：36 FAIL 根因=P0-D block_diverges 把 return 算发散、
+普通函数调用后语句全丢（void/borrow Fallthrough 5、async 段
+13、executor array 103s/exit235、executor vec 挂死 807s+ 即
+15m 超时慢例）。已修 never 分析/&mut 降级拒绝（param.pmut）/
+using-ext 链式推断/文案期望/epoch33，推 ocaml-sci 分支
+xiaomao-sla-r5a=1b20e73（本地 607342b+84ae564+bc52e47 同 tree）；
+run 52101550254 实测 1450 过/10 败（36->10、无超时），余 10
+已修并推 1b20e73，其 GHA run 52102339256 按 19:34 令停查挂账，
+未推主线，协调员合并后以主线 GHA 为准。
+小批量差分（oracle --unproved vs SLA r5c，同源构造 12 例，
+详 sla/tests-rattle-diff/RESULTS-R5A.md）：双通 p11 @绑定范围；
+SLA 独通 p02 enum 守卫/p03 None 返回推断/p10 derive Copy
+（oracle 无 std/线性 drop）；SLA 真缺口 p04 泛型 impl、p05
+lifetime impl、p06 dyn Fn 传递、p07 u128、p08 const &[u8]、
+p09 while-let None 推断、p12 元组数组字面量。
+新补齐 slice rest 模式 [a, .., b]/[rest @ ..]（p01 oracle
+exit42、SLA 原拒）：本地分支 xiaomao-sla-r5a-diff=efb67da
+（基于 r5c 27647cf，未推远程），test_sla --only-slabob
+75 过/7 败（基线 74/7）。
