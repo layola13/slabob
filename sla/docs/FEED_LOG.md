@@ -427,3 +427,26 @@ warning 带 file:line 默认开 --quiet 关。
   parser 指令置位），b694275 epoch47 推主线回读
   一致，GHA run 52113564310 全量全绿
   （test_sla full + defcache）。
+
+## 第八轮（2026-12-28，r8a io 面 + r8c 四线并发）
+- r8a：io/fs 建模（io::Result/File/OpenOptions/
+  write_all/read_to_end/stdout、ErrorKind）、
+  Result/Option 组合子、mem 三件套、type alias
+  展开等，主线 e655d01 epoch52 GHA 全绿
+  （run 52216585305）；首错推进到 at 参数
+  Option<u64> vs u64，warning 268。
+- r8c 四线并发（用户放行，本地停构建 GHA 裁定）：
+  A at/far place 内联 + 按值解引用降级 warning
+  （535c796，单线 GHA 全绿）；B Box 聚合 payload
+  + env::args + thread::scope 串行降级 warning +
+  fstat（20dd71c）；C dyn Fn (fn,env) pair 句柄 +
+  call_indirect（4291f27）；D AtomicUsize/Ordering
+  槽 + SIMD max/min/clamp/mask-not + u128
+  Strict/bytes（110ecef）。合并 epoch53，三轮
+  GHA fix（16 FAIL+崩溃→4→3→0），主线
+  4d820fd epoch56，GHA run 52233124284 全绿
+  （test_sla full + defcache 774/0）。
+- bob 零改动、SA 未动、&mut 返回冻结、不查证明。
+  整程序 compile+run 冒烟未达：新二进制未本地构建
+  （用户令停本地），首错/warning 数待新二进制直喂
+  复测（预期越过 crossings at 墙）。
