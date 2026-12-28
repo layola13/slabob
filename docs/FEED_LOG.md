@@ -263,3 +263,207 @@ std/Clone/Option、ref_slice lang item、线性 drop、
 83 过/7 败（基线 7 败不变）；全量走 GHA 未跑（19:34
 令小批量）。每批已推 xiaomao-sla-r5d 并回读一致
 （头 6f6da5f）。
+
+## 第 6 轮收尾（2026-12-27 20:06 CST 起，const 合并 + 整程序 parse 面）
+口径：小批量差分、bob 零改动、不查证明、不全量本地、
+全量只走 GHA、&mut 返回冻结。
+- const-eval 线 c899884（基线 r5d 6f6da5f）合入
+  xiaomao-sla-r6（头 8713c2b epoch35，GHA 52105372015
+  全绿）：merge 99b5c92 + epoch36 9eb6a73，子集
+  --only-slabob 101/0，fine-token Git Data 推远程主线
+  xiaomao-sla 回读一致，GHA run 52106115703 全绿
+  （含 defcache）。
+- 整程序首错推进（bob main.rt 零改动直喂，逐墙小批量）：
+  cli:183 match arm 赋值体（0 => o.json = true /
+  (o.json, o.full) = (true, true) / 复合赋值 / 链式）
+  -> cli:446 Result<(), Fail> unit 类型/值（i64 word）
+  -> cli:448 |mut f| 闭包参数 -> cli:500 let-else
+  enum 模式（剩余块包进 match 臂，绑定作用域正确；
+  String 载荷 match 提取走不通故用此形，探针 exit42）
+  -> cli:1544 |&i| ref 闭包参数 -> cli:1574 char=u32
+  -> csg:231 while-let Some((id, mut ps)) 元组 binder
+  -> csg:1814 (i..j).rev() 降序脱糖（探针 exit34 算术对）
+  -> csg:1957 闭包返回标注 -> csg:3176 闭包元组解构
+  参数 -> csg:3432 0.0f64 浮点后缀 -> export:417
+  derive(Copy) &'a str 字段（rattle 信任源 derive）
+  -> export:419 Xml<'a> 纯 lifetime 类型参数
+  -> export:1712 数组元素块表达式 -> export:1734
+  嵌套数组类型（仅 rattle；const 数组 lowering 仍墙）
+  -> files:398 usize::MAX { } 不吞 struct lit
+  -> lang:90 derive(Copy) &'a Tok ref 字段
+  -> lang:1530 泛型方法 fn fail<T>（parse 面通，
+  mono 实例化未做，调用仍响亮拒 T 未绑定）
+  -> const-eval 步数上限 4M->64M（m! 扫描 MESSAGES，
+  整程序 1.2s）-> lang:2500 while-let Some(enum 模式)
+  -> lang:2959 .map(Some) 构造器作函数值（闭包脱糖）
+  -> lang:3183 let [a, b] = v else 切片 let-else
+  -> math:373 .map(u32::swap_bytes) assoc 函数作值
+  -> math:443 T: Default + Drop 多界
+  -> math:474 ghost/ensures 证明面跳过（不查证明）
+  -> read:444 self.values(k, 3) 非 map values()
+  -> ops:988 for &(x, y) binder ref 模式
+  -> render:178 simd_swizzle! 占位调用（车道语义未建模，
+  lowering 响亮拒）-> render:730 struct 解构 let
+  -> render:1631 binder 名 go / 表达式 go（rattle 普通名）
+  -> render:3442 数组 binder .. rest（尾索引从 len 倒算）
+  -> render:5394 Vec::<u8>::new() turbofish assoc call
+  -> text:238 impl Piece for &'a &'b str 嵌套引用目标
+  -> text:442 &'a std::io::Error 限定引用目标
+  -> text:456 self.0.0 链式元组字段（词法拆分）
+  -> text:573 u8x32 SIMD 类型名。
+- 结果：bob 整程序 parse 全模块通过，首错进入
+  lowering：at.rt:35 Span::span 引用返回不证明借用
+  receiver（P0-E 记录墙，&T 返回只建模真借用）。
+  这是语义墙非 parse 墙；dyn Fn 函数指针传递、
+  u128 余项、SIMD 车道语义、泛型方法 mono 实例化、
+  const 数组、lifetime impl 语义均记账未做。
+- 落地：2b2c1f0 epoch37 推主线回读一致，子集
+  --only-slabob 103/0（新增 2 例 exit42：match arm
+  赋值/unit/let-else/rev/char、闭包 mut/ref/返回标注/
+  浮点后缀/ref 解构）；GHA run 52107602148 红
+  （test_sla 全量 3 例 plain 回归：while-let 扩展模式、
+  多界类型参数误放 plain），本地二分定位后 scope 到
+  rattle 模式，c31d65c epoch38 推主线回读一致，
+  GHA 全量复跑见主线 run。
+
+## 第 7 轮 B 线（dyn Fn 传递 + 泛型方法 mono，20:31 令）
+口径：bob 零改动、小批量差分、不查证明、全量只走 GHA、
+&mut 返回冻结、不能动 SA（只改 SLA 前端 sla_mono，
+生成 SA 全直调）。基线主线 c31d65c epoch38。
+- dyn Fn 去函数化（mono 模板+克隆）：带 Closure_ty/
+  &dyn Fn 参数或 &dyn Fn 返回的自由函数不直接发射，
+  调用点把闭包字面/let 绑定闭包/fn 项（&since）/
+  转发 dyn Fn 参数/clock() 纯生产者（&fn 体）合成
+  helper（捕获变额外参数，自由变量分析+捕获赋值
+  响亮拒 FnMut write-back），callee 克隆去掉闭包
+  参数、f(args) 重写为 helper 直调；局部
+  let q: &dyn Fn = &|..| 剥引用为普通闭包绑定。
+  覆盖 bob 形：gauge gap_on_way(V3,Real)->V3、
+  render crew Fn()、cli clock()->&dyn Fn、csg/lang
+  局部 &dyn Fn。存函数值/存 dyn Fn 返回/嵌套闭包
+  捕获/方法 dyn Fn 参数仍响亮拒记账。
+- 泛型方法 mono：fn fail<T>(&self,e,x:T)->T（lang:1530）
+  按调用点参数类型绑 T 实例化（mangle+队列排空），
+  含泛型 impl 内方法 fn id<U>、assoc 调用、Option<T>
+  形；仅返回位 T 响亮拒。&mut 返回冻结不变。
+- 探针 r7b-probes/ 14 例 SLA exit42（dyn 9 + 泛型
+  方法 5），2 例响亮拒（FnMut 捕获赋值、return-only
+  T）；oracle 单 crate 无 std（Fn/Option/Drop 不在
+  作用域）为已知局限，差分以 bob 语义+exit42 为准。
+- test_sla --only-slabob 109/0（103 基线，dyn loud
+  旧例换 7 例新回归）；整程序首墙仍 at Span 引用
+  返回（他线），本线两墙在其后。
+- 落地 ae8d608 epoch39，独立分支 xiaomao-sla-r7b
+  fine-token Git Data 推远程回读一致
+  ae8d608fd64b414147be84e08c874ff305207390；
+  全量走 GHA（xiaomao-sla-* 触发）未本地跑。
+
+## 第 7 轮合并线（r7b+r7c+r7f 合主线 + warning 补齐 +
+## read__Place，2026-12-27 20:58 令）
+口径：bob 零改动、小批量、不查证明、不全量本地、全量
+只走 GHA、&mut 返回冻结、不能动 SA、降级处显式
+warning 带 file:line 默认开 --quiet 关。
+- 合并：基主线 c31d65c epoch38。r7f 链（r7a d6fde21
+  Span never 证明 epoch39 -> r7d b33f78c 限定 trait
+  epoch40 -> r7e e3ce34a Mutex 非标量 epoch41 ->
+  r7f 626633a map Mutex::new+warning 通道 epoch42）
+  为底，merge r7b ae8d608（dyn Fn+泛型方法 mono）
+  得 13ea27f epoch43，merge r7c 2df1ff9（const 数组/
+  u128/SIMD/lifetime）得 6b9166a epoch44。冲突仅
+  compiler_version epoch 行两处，代码文件自动合并
+  无冲突。子集 --only-slabob 152/0。
+- warning 通道补齐（aacb0a1 epoch45 + f987274
+  epoch46）：生命周期省略（accept_lifetime 中央，
+  每处 warn）、ensures/requires 跳过（2 处）、ghost
+  跳过（assoc item + 2 处 block）、eprintln/eprint
+  写 stdout（sla_lower）、SIMD 标量回退（simd_make
+  中央，含 f32 f64 计算舍入注）。parse 期 warning
+  按模块文件命名（sla_rattle_mod 逐文件
+  set_filename，去重键带文件名）；async/lower 期
+  warning 仍为入口文件名+模块内行号（span 不带
+  文件，记账）。--quiet 实测关。
+- 首错攻坚：read__Place 已清。根因 Place<'a> 纯
+  lifetime 泛型应用解析为 Generic_ty(name, [])
+  （lifetime 参数被丢），mono 既不在 gstructs 也
+  （字段解析顺序下）不在 plain_structs，报 not
+  declared。修：plain struct/enum 名预收集，
+  空参数 Generic_ty 回落 plain Struct_ty/Enum_ty，
+  前向声明亦可；非空参数仍响亮拒 not generic。
+  连带清下一墙 Rc：std::rc::Rc<T>/std::sync::Arc<T>
+  限定内建句柄（rattle 模式）读作裸 Rc/Arc
+  （Box/RefCell/Cell 同形）。
+- 整程序首错推进：mono generic type 'read__Place'
+  not declared -> 'Rc' not declared -> 现
+  cli.rt:439 std::io::Result<T> 单参数别名
+  （Result takes exactly two type arguments, got 1；
+  opened() 返回 io::Result<File>，and_then/map_err
+  消费，下一墙）。
+- bob 整程序 warning 清单（main.rt 零改动直喂，
+  至首错止的口径：parse 全模块 + async 面，
+  lower 面未达故 eprintln/SIMD 为 0）：共 262 条。
+  按类：lifetime 省略 227、array map 结果类型
+  不可推断分类 i64 10、array of tuple 字面量分类
+  8、array repeat tuple 分类 7、Mutex::into_inner
+  不回收 3、ghost 跳过 2、Mutex tuple 字段跨用
+  推断 2、split_at_mut mutability 未跟踪 1、
+  ensures 跳过 1、array map 闭包参数标注未查 1。
+  按文件：read 49、render 47、main 32、lang 23、
+  export 23、files 21、text 19、render/draw 18、
+  at 12、uv 5、cli 5、mesh 4、math 3、ops 1
+  （async 期 32 条记在入口 main.rt 名下，见上
+  记账）。每条带 file:line:col。
+- 回归：新增 4 例（lifetime 泛型字段前向声明
+  exit42、lifetime/ensures/ghost/eprintln/SIMD
+  warning 存在性），子集 --only-slabob 156/0。
+- 落地：主线 xiaomao-sla 推至 f987274 epoch46
+  回读一致；GHA run 52112649201/52112799726 红
+  （test_sla full：r7c 泛型 struct 字面量类型参数
+  推断误放 plain，unit13 reject generic struct
+  without targs；r7c 单独 run 52111706221 亦红，
+  r7a/b/d/e/f 各自全绿）。本地按组二分定位
+  （临时 group 过滤，定位后撤销；br_heap 组本地
+  60s 超时未确认，以 GHA 为准），推断 scope 到
+  rattle（全局 rattle 标志，frontend 入口复位、
+  parser 指令置位），b694275 epoch47 推主线回读
+  一致，GHA run 52113564310 全量全绿
+  （test_sla full + defcache）。
+
+## 第 9 轮 Q 线（2026-12-28，Vec<Box<T>> 元素容器）
+口径：bob 零改动、不动 SA、&mut 返回冻结、SAB 不做、
+warning file:line、本地小构建+子集、不全量不 push
+（协调员推）。
+- 首错（r9n 后）：Vec of Box/RefCell，Vec<BoxMesh>
+  别名族（csg.rt:3096 all_apart &Vec<BoxMesh>、
+  3122 union_all Vec<BoxMesh> 按值、3153 Step 元组、
+  lang.rt:4138 tools Result<Vec<BoxMesh>>、
+  read.rt:709 Model.meshes 字段；BoxMesh=Box<Mesh>
+  mesh.rt:413）。
+- 建模（ocaml-sci-r7f cba4f55 epoch68，基线
+  21ee32e epoch67）：元素槽 8 字节 alloc-base ptr，
+  容器拥有 pointee。值拷贝/clone 深克隆元素块；
+  grow/reserve/reverse/swap/remove 移位/insert
+  旋转词移动槽；pop/pop-Option/remove/swap_remove
+  把基址转出；Vec drop/clear/truncate/retain 逐槽
+  释放 pointee+块，防双释。push 具名绑定 move、
+  字段/索引 place 克隆（源保持活）；index/get/
+  first/last 与新增 first_mut/last_mut（read.rt:768，
+  &mut payload warning file:line）、iter/enumerate/
+  any 绑定基址词；let 自索引克隆块（Vec<Box>/&[Box]
+  for binder 不再 drop 容器 pointee）；Vec<Box> 索引
+  字段写先载基址（不再写进槽覆盖基址）；eq/contains
+  经 pointee 比较、struct 字段递归；&[BoxMesh] 切片
+  视图与 Box/RefCell 分支结果（csg match pop 形，
+  尾 move 标记、place 尾克隆）走 ptr 槽；mono Deref
+  强转计借用层（iter_mut &mut Box<Mesh> binder 对
+  &Mesh 物化 **p，union_all all.take(p)）；
+  Vec.reverse/swap/swap_remove 词移动建模。
+- 探针：union_all/tools/Model 形、clone 独立/clear/
+  truncate/insert/remove/retain/contains/eq/nested/
+  Step 元组/RefCell、索引赋值/字段克隆/slice/swap/
+  swap_remove/100 轮 stress，原生+解释器均 exit42。
+- 子集：slabob 260/0（+3 例）、z1 17/0、z2 10/0、
+  z3 14/0、bq 65/0、bh 28/0；全量走 GHA 未跑。
+- 整程序直喂（bob main.rt 零改动）：首墙越过
+  Vec of Box/RefCell，现 Vec of fixed arrays
+  （Vec<[u32; 3]> 族，main.rt:48:1 inlined），
+  warning 841 条（与 r9n 同数）。
