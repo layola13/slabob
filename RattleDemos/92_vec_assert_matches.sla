@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let v=vec![40,1,1];let w=vec![7;3];assert!(v.len()==3);debug_assert!(w[0]==7);let o=Some(42);if matches!(o,Some(42)){v[0]+v[1]+v[2]}else{0}}

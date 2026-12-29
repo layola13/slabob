@@ -72,3 +72,13 @@ Rattle oracle 差分（Abreto build-3237c1496 --unproved）：oracle/o1_let,o2_m
 残余限制（响亮拒/既有）：泛型 trait 默认体带 trait 参数不继承、std::fs::read 未建模（原生静默空读既有问题）、dyn env 逃逸 heap env 未做、Vec<dyn Fn>/struct field Box<dyn Fn> 未做。
 
 注（初验 epoch70，历史）：21 inline mod 路径不通（bob 整程序走跨文件 mod 加载 27/27 已通，inline 形是缺口）；24 fs 限定路径不通（io/fs 建模在整程序面，单文件限定形缺口）；52/58 Bytes/GrowVec 裸名未注册（非 bob 实际语法，Zig std 面）；29 supertrait 默认方法不通；56 Box<dyn Fn> 容器不通（&dyn 参数形通）；57/41 dyn/impl Fn i32/闭包 env 泄漏（i64 &dyn 形通）；59 shader 无 cap 未响亮拒。
+
+## 扩面轮（2026-12-29，60-99，主线 70cda9d8 epoch72）
+
+新增 37 demo（60-66 残余限制、70-84 bob 真实组合形、85-99 语法查漏），合并二进制逐个 build+run 复验：**30 exit42、7 fail**。全目录 97 .sla：88 exit42 + 2 预期拒（54/59）+ 7 fail。
+
+- 60-66 全部 pass：泛型 trait 默认体带参数、std::fs::read/read_to_string、dyn env 逃逸 heap env、Vec<dyn Fn>、Vec<Box<dyn Fn>>、fs Result 链、supertrait 泛型——四项残余限制全修通。
+- 70-84：71/72/74/75/79/80/81/82/83/84 pass；fail 70 span+at_mut+iter run253、73 io Result and_then+map_err 编译拒、76 span_mut 写回 run215、77 chunks_exact_mut 未建模、78 get().and_then(first_chunk) run0 静默错值（70/76/78 解释器绿/native 红分叉）。
+- 85-99：85-89/92-99 pass（..=、or/range 模式、where、关联类型、vec!/assert!/matches!、cfg、HashMap、VecDeque/Path/Ordering/size_of、raw/byte string、进制后缀、labeled loop、unsafe ptr/concat!/env! 等新面已修）；fail 90 dyn Trait 非 Fn、91 impl Trait 参数位强制转换缺失。
+
+残余：上述 7 fail + extend_from_slice 切片形静默垃圾、dyn 借用捕获逃逸无 lifetime 校验、heap env leak（warning 明示）、const 泛型实例化响亮拒。子集 slabob 281/0（合并树）。

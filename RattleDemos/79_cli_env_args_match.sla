@@ -1,0 +1,4 @@
+@rattle_compat;
+// bob: src/cli.rt:1823 for a in std::env::args(){args.put(a)} match real_main(&args){Ok(())=>{},Err(e)=>..}
+fn real_main(args:&Vec<String>)->Result<i32,i32>{if args.len()>=1{Ok(42)}else{Err(0)}}
+fn main()->i32{let mut args:Vec<String> = Vec::new();for a in std::env::args(){args.push(a);}match real_main(&args){Ok(v)=>v,Err(_)=>0}}

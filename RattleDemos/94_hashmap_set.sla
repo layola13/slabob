@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let mut m=std::collections::HashMap::new();m.insert(1,40);m.insert(2,2);let mut s=std::collections::HashSet::new();s.insert(42);let mut b=std::collections::BTreeMap::new();b.insert("a",42);if s.contains(&42){m.get(&1).copied().unwrap_or(0)+m.get(&2).copied().unwrap_or(0)}else{0}}

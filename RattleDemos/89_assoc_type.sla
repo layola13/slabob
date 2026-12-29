@@ -1,0 +1,6 @@
+@rattle_compat;
+trait Src{type Out;fn get(&self)->Self::Out;}
+struct W{v:i32}
+impl Src for W{type Out=i32;fn get(&self)->i32{self.v}}
+fn take<S:Src<Out=i32>>(s:S)->i32{s.get()}
+fn main()->i32{take(W{v:42})}

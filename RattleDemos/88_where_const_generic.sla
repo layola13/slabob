@@ -1,0 +1,6 @@
+@rattle_compat;
+fn id<T>(x:T)->T where T:Copy{x}
+fn add<T>(a:T,b:i32)->i32 where T:Copy{42}
+struct W{v:i32}
+impl W{fn get(&self)->i32 where i32:Copy{self.v}}
+fn main()->i32{let w=W{v:id(42)};w.get()}

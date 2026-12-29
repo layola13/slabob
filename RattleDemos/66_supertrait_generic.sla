@@ -1,0 +1,7 @@
+@rattle_compat;
+trait A<T>{fn a(&self)->T;}
+trait B<T>:A<T>{fn b(&self,fallback:T)->T{self.a()}}
+struct S{v:i32}
+impl A<i32> for S{fn a(&self)->i32{self.v}}
+impl B<i32> for S{}
+fn main()->i32{S{v:42}.b(0)}

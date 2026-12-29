@@ -1,0 +1,4 @@
+@rattle_compat;
+// bob: src/render.rt:17 use std::simd::{f32x8,..}; src/render.rt:156 a.simd_lt(b).select(a,b); src/anim.rt:12 clamp(x,0,1)
+use std::simd::f32x8;
+fn main()->i32{let v=f32x8::splat(100.0);let hi=f32x8::splat(42.0);let lo=f32x8::splat(0.0);let c=v.simd_lt(hi).select(v,hi);let d=c.simd_gt(lo).select(c,lo);d.to_array()[0] as i32}

@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let x=42;let p=&x as *const i32;let v:i32=unsafe{*p};let s=concat!("4","2");let _e=env!("PATH");if s.len()==2{v}else{0}}

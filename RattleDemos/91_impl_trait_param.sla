@@ -1,0 +1,6 @@
+@rattle_compat;
+trait Val{fn val(&self)->i32;}
+struct W{v:i32}
+impl Val for W{fn val(&self)->i32{self.v}}
+fn take(v:impl Val)->i32{v.val()}
+fn main()->i32{take(W{v:42})}

@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let mut q=std::collections::VecDeque::new();q.push_back(40);q.push_front(2);let d=std::time::Duration::from_millis(42);let p=std::path::Path::new("a/b.txt");let o=std::cmp::Ordering::Less;let sz=std::mem::size_of::<i32>();if d.as_millis()==42&&sz==4{q.pop_front().unwrap_or(0)+q.pop_front().unwrap_or(0)}else{0}}
