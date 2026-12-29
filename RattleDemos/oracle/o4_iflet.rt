@@ -1,0 +1,2 @@
+enum E { A(u8), B }
+fn main() -> u8 { let e = E::A(42); if let E::A(x) = e { x } else { 0 } }

@@ -1,0 +1,4 @@
+@rattle_compat;
+use std::rc::Rc;
+use std::cell::{Cell,RefCell};
+fn main()->i32{let r=Rc::new(40);let c=Cell::new(1);c.set(2);let f=RefCell::new(0);*f.borrow_mut()=0;*r+c.get()+*f.borrow()}

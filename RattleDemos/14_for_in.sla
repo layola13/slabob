@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let mut s=0;for i in 0..7{s=s+i;}for x in [10,11]{s=s+x;}s}

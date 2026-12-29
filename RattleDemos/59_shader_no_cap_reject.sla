@@ -1,0 +1,4 @@
+@rattle_compat;
+@sublanguage shader;
+extern fn gpu_draw() -> i32;
+fn main()->i32{gpu_draw()}

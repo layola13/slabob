@@ -1,0 +1,4 @@
+@rattle_compat;
+ghost { fn lemma() {} }
+fn f(x:i32)->i32 ensures { x > 0 } { return x; }
+fn main()->i32{f(42)}

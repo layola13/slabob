@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let mut g=GrowVec::new();g.push(42);g[0]}

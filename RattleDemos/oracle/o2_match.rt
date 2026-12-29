@@ -1,0 +1,2 @@
+enum E { A(u8), B }
+fn main() -> u8 { let e = E::A(42); match e { E::A(x) => x, E::B => 0 } }

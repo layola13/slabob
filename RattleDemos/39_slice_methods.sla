@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let a:[i32;3]=[10,20,12];let c=a.first_chunk::<3>();match c{Some(x)=>x[0]+x[1]+x[2],None=>0}}

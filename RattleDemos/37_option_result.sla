@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let o:Option<i32> =Some(20);let r:Result<i32,i32> =Ok(22);o.map(|x| x+22).unwrap_or(0)+r.unwrap_or(0)-22}

@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{std::fs::write("/tmp/rd_demo.txt","42").unwrap();42}

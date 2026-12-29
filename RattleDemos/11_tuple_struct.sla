@@ -1,0 +1,3 @@
+@rattle_compat;
+struct Jn(i32,bool);
+fn main()->i32{let j=Jn(42,true);if j.1{j.0}else{0}}

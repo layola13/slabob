@@ -1,0 +1,4 @@
+@rattle_compat;
+const fn n()->usize{3}
+const A:[i32;3]=[10,20,12];
+fn main()->i32{if n()==3{A[0]+A[1]+A[2]}else{0}}

@@ -1,0 +1,3 @@
+@rattle_compat;
+fn f()->std::io::Result<i32>{Ok(42)}
+fn main()->i32{match f(){Ok(v)=>v,Err(e)=>{let _k=e.kind();0}}}

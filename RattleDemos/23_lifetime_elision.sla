@@ -1,0 +1,4 @@
+@rattle_compat;
+struct Bag{v:Vec<i32>}
+impl Bag{fn at(&self,i:usize)->&i32{&self.v[i]}}
+fn main()->i32{let mut b=Bag{v:Vec::new()};b.v.push(42);*b.at(0)}

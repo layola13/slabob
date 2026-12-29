@@ -1,0 +1,4 @@
+@rattle_compat;
+struct G<T>{v:T}
+impl<T> G<T>{fn get(self)->T{self.v}}
+fn main()->i32{G{v:42}.get()}

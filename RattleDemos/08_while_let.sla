@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let mut v:Vec<i32> =Vec::new();v.push(20);v.push(22);let mut s=0;while let Some(x)=v.pop(){s=s+x;}s}

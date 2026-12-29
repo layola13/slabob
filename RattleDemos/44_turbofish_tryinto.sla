@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let mut v=Vec::<u8>::new();v.try_reserve_exact(4).unwrap();v.push(42);let x:i32=v[0].try_into().unwrap();x}

@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let p=false;let v=!p as u32;if v==1{42}else{0}}

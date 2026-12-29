@@ -450,3 +450,7 @@ warning 带 file:line 默认开 --quiet 关。
   整程序 compile+run 冒烟未达：新二进制未本地构建
   （用户令停本地），首错/warning 数待新二进制直喂
   复测（预期越过 crossings at 墙）。
+
+## 2026-12-29 RattleDemos 语法拆分验证
+
+用户令整程序卡墙改拆分：RattleDemos/ 59 demo（@rattle_compat .sla，SLA bf5d25fe epoch70），pass 40、pass+warning 9、fail 9、reject 负例 1；oracle 差分 4/4 exit42。fail 清单见 RattleDemos/README.md。bob 零改动。

@@ -1,0 +1,3 @@
+@rattle_compat;
+struct M{v:i32}
+fn main()->i32{let m=M{v:20};let mut r:Vec<&M> =Vec::new();r.push(&m);let mut b:Vec<Box<M>> =Vec::new();b.push(Box::new(M{v:22}));r[0].v+b[0].v}
