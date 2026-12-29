@@ -1,0 +1,4 @@
+@rattle_compat;
+enum E{A(i32),B}
+struct S{v:E}
+fn main()->i32{let s=S{v:E::A(42)};match s.v{E::A(x)=>x,E::B=>0}}

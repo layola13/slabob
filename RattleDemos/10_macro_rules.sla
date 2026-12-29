@@ -1,0 +1,3 @@
+@rattle_compat;
+macro_rules! add2 { ($a:expr) => { $a + 2 } }
+fn main()->i32{add2!(40)}

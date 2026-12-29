@@ -1,0 +1,4 @@
+@rattle_compat;
+#[derive(Ord)]
+struct P{x:i32}
+fn main()->i32{if P{x:1}<P{x:42}{42}else{0}}

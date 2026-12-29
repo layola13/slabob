@@ -1,0 +1,6 @@
+@rattle_compat;
+#[unconfined] #[derive(Drop)]
+struct P{x:i32}
+#[total]
+fn f(p:P)->i32{p.x}
+fn main()->i32{f(P{x:42})}

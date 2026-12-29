@@ -1,0 +1,6 @@
+@rattle_compat;
+type Pair=(i32,i32);
+trait T{const K:i32; fn k(&self)->i32;}
+struct S{}
+impl T for S{const K:i32=42; fn k(&self)->i32{Self::K}}
+fn main()->i32{let p:Pair=(S{}.k(),0);p.0}

@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{if false{panic!("no");}42}

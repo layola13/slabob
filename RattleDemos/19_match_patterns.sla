@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let a=[20,22];let r=match a{[x,y] if x<y=>x+y,_=>0};let o=Some(42);let r2=match o{Some(v@1..=100)=>v,_=>0};if r==42{r2}else{0}}

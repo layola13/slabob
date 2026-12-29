@@ -1,0 +1,1 @@
+fn main() -> u8 { let a = 40; let mut b = 2; b = b + a; b as u8 }

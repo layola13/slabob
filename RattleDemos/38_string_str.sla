@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let mut s=String::from("ab");s.push_str("cd");s.push('e');if s.len()==5&&s.starts_with("ab"){42}else{0}}

@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let b=Box::new(40);let a=std::env::args();let mut s=0;std::thread::scope(|sc|{sc.spawn(||{s=2;});});if a.len()>=1{*b+s}else{0}}

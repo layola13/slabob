@@ -467,3 +467,7 @@ warning file:line、本地小构建+子集、不全量不 push
   Vec of Box/RefCell，现 Vec of fixed arrays
   （Vec<[u32; 3]> 族，main.rt:48:1 inlined），
   warning 841 条（与 r9n 同数）。
+
+## 2026-12-29 RattleDemos 语法拆分验证
+
+用户令整程序卡墙改拆分：RattleDemos/ 59 demo（@rattle_compat .sla，SLA bf5d25fe epoch70），pass 40、pass+warning 9、fail 9、reject 负例 1；oracle 差分 4/4 exit42。fail 清单见 RattleDemos/README.md。bob 零改动。

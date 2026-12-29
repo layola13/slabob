@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let a=100000000000000000000u128;let b=7u128;let q=a/b;let r=a%b;if r<7{42}else{0}}

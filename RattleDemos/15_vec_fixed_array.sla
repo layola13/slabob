@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let mut v:Vec<[u32;3]> =Vec::new();v.push([10,20,12]);(v[0][0]+v[0][1]+v[0][2]) as i32}

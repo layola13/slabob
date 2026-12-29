@@ -1,0 +1,4 @@
+@rattle_compat;
+use std::sync::atomic::{AtomicUsize,Ordering};
+use std::sync::Mutex;
+fn main()->i32{let a=AtomicUsize::new(40);a.fetch_add(2,Ordering::SeqCst);let m:Mutex<usize> = Mutex::new(a.load(Ordering::SeqCst));let g=m.lock().unwrap();*g as i32}

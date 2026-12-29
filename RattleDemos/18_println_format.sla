@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let s=format!("v={}",42);println!("{}",s);if s.len()==4{42}else{0}}
