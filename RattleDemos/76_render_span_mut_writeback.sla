@@ -1,0 +1,7 @@
+@rattle_compat;
+// bob: src/render.rt:5185 let g=far.span_mut(0,n); :5175 apart(a.span_mut(o,o.plus(n)),b.span_mut(..),..); trait src/at.rt:27
+pub trait SpanMut<T>{fn span_mut(&mut self,lo:usize,hi:usize)->&mut [T];}
+fn at__out_of_range()->!{panic!("index out of range")}
+impl<T> SpanMut<T> for Vec<T>{fn span_mut(&mut self,lo:usize,hi:usize)->&mut [T]{match self.get_mut(lo..hi){Some(x)=>x,None=>at__out_of_range()}}}
+fn apart(g:&mut [i64],base:i64){g[0]=base;g[1]=2;}
+fn main()->i32{let mut far:Vec<i64> = Vec::new();far.push(0);far.push(0);far.push(99);let g=far.span_mut(0,2);apart(g,40);(far[0]+far[1]) as i32}

@@ -1,0 +1,6 @@
+@rattle_compat;
+// bob: src/mesh.rt:413 pub type BoxMesh=Box<Mesh>; src/csg.rt:3153 pub type Step=(Op,Vec<BoxMesh>,usize)
+struct Mesh{v:i32}
+type BoxMesh=Box<Mesh>;
+enum Op{Add,Sub}
+fn main()->i32{let mut parts:Vec<BoxMesh> = Vec::new();parts.push(Box::new(Mesh{v:20}));parts.push(Box::new(Mesh{v:22}));let step:(Op,Vec<BoxMesh>,usize)=(Op::Add,parts,2);match step.0{Op::Add=>step.1[0].v+step.1[1].v,Op::Sub=>0}}

@@ -1,0 +1,5 @@
+@rattle_compat;
+// bob: src/lang.rt:1530 fn fail<T>(&self,e:Fail,x:T)->T{let old=self.bad.take();self.bad.set(Some(old.unwrap_or(e)));x}
+struct Interp{bad:Cell<Option<i32>>}
+impl Interp{fn fail<T>(&self,e:i32,x:T)->T{let old=self.bad.take();self.bad.set(Some(old.unwrap_or(e)));x}}
+fn main()->i32{let it=Interp{bad:Cell::new(None)};let a=it.fail(7,40);let b=it.fail(9,2);a+b}

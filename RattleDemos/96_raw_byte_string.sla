@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let r=r#"a"b"#;let b=b"hi";let c='\n';let u='\u{2A}';if r.len()==3&&b.len()==2&&c as i32==10&&u as i32==42{42}else{0}}

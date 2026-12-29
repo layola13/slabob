@@ -1,0 +1,7 @@
+@rattle_compat;
+#[allow(dead_code)]
+#[must_use]
+fn f()->i32{42}
+#[cfg(any())]
+fn g()->i32{0}
+fn main()->i32{let _=cfg!(any());f()}

@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let k=40;let mut v:Vec<Box<dyn Fn(i32)->i32>> =Vec::new();v.push(Box::new(|x| x+k));v.push(Box::new(|x| x+1));let mut s=0;for f in v.iter(){s=s+f(0);}s+1}

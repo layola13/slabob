@@ -1,0 +1,4 @@
+@rattle_compat;
+// bob: src/render/draw.rt:893 chunks_exact_mut(64).enumerate(), :899 if let Ok(a)=to.try_into(){near(..,a,..)}; src/anim.rt:170 get_mut(i)
+fn near(a:&mut [u8;2]){a[1]=2;}
+fn main()->i32{let mut row:Vec<u8> = Vec::new();row.push(40);row.push(0);if let Some(x)=row.get_mut(1){*x=0;}let mut t=0;for (i,to) in row.chunks_exact_mut(2).enumerate(){if let Ok(a)=to.try_into(){near(a);t=t+row[0] as i32+row[1] as i32+i as i32;}}t}

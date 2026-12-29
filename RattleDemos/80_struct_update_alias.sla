@@ -1,0 +1,5 @@
+@rattle_compat;
+// bob alias: src/mesh.rt:413 type BoxMesh=Box<Mesh>; src/anim.rt:36 pub type Place=(Quat,V3). struct-update ..base: NOT found in bob (grep), probing SLA only.
+struct Cfg{w:i32,h:i32}
+type Place=(i32,i32);
+fn main()->i32{let base=Cfg{w:40,h:2};let c=Cfg{w:base.w,..base};let p:Place=(c.w,c.h);p.0+p.1}

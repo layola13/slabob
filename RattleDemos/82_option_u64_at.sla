@@ -1,0 +1,4 @@
+@rattle_compat;
+// bob: no literal Option<u64>; nearest src/uv.rt:251 let (mut v,from)=(0u64,*i) + first_chunk Option; src/rig.rt:400 mark(..)->u64
+fn at(v:&Vec<u64>,i:usize)->Option<u64>{match v.get(i){Some(x)=>Some(*x),None=>None}}
+fn main()->i32{let mut v:Vec<u64> = Vec::new();v.push(42);match at(&v,0){Some(x)=>x as i32,None=>0}}

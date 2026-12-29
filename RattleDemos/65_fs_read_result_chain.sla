@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{std::fs::write("/tmp/rd65.txt","hello").unwrap();let a=match std::fs::read("/tmp/rd65.txt"){Ok(v)=>v.len() as i32,Err(_)=>0};let b=std::fs::read_to_string("/tmp/rd65.txt").unwrap().len() as i32;let c=match std::fs::read("/tmp/rd65_missing_xyz.txt"){Ok(_)=>0,Err(_)=>32};a+b+c}

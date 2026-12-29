@@ -1,0 +1,5 @@
+@rattle_compat;
+// bob: src/mesh.rt:420 pub verts:Vec<V3>; src/math.rt:9 struct V3{x:Real,y:Real,z:Real}; src/cli.rt:1032 iter().fold(..)
+struct V3{x:f32,y:f32,z:f32}
+struct Mesh{verts:Vec<V3>}
+fn main()->i32{let mut m=Mesh{verts:Vec::new()};m.verts.push(V3{x:10.0,y:20.0,z:12.0});m.verts.push(V3{x:0.0,y:0.0,z:0.0});(0..m.verts.len()).fold(0,|n,i| n+(m.verts[i].x as i32)+(m.verts[i].y as i32)+(m.verts[i].z as i32))}

@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{let mut x=0;for i in 1..=4{x+=i;}let mut y=8;y<<=2;y>>=1;y|=3;y&=!1;y^=4;let z=(1<<5)|(2<<2);let sc=false&&(1/0==0);let sc2=true||(1/0==0);if x==10&&y==22&&z==40&&!sc&&sc2{42}else{x}}

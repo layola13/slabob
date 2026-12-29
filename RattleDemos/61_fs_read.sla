@@ -1,0 +1,2 @@
+@rattle_compat;
+fn main()->i32{std::fs::write("/tmp/rd61.txt","42").unwrap();let v=std::fs::read("/tmp/rd61.txt").unwrap();if v.len()==2 && v[0]==52 && v[1]==50 {42} else {1}}

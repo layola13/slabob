@@ -1,0 +1,4 @@
+@rattle_compat;
+// bob: src/csg.rt:2102 let q:&dyn Fn(usize)->_=&|i| *ring2.at(*last.at(i)); src/lang.rt:5823 &dyn Fn((Real,Real))->_
+fn apply(f:&dyn Fn(usize)->i64,x:usize)->i64{f(x)}
+fn main()->i32{let mut ring:Vec<i64> = Vec::new();ring.push(40);ring.push(2);let mut last:Vec<usize> = Vec::new();last.push(1);last.push(0);let q:&dyn Fn(usize)->i64=&|i:usize| ring[last[i]];let r:&dyn Fn(usize)->i64=&|i:usize| q(i)+ring[0];(apply(r,0)-40+apply(q,1)) as i32}

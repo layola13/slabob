@@ -1,0 +1,6 @@
+@rattle_compat;
+trait Shape{fn area(&self)->i32;}
+struct Sq{s:i32}
+impl Shape for Sq{fn area(&self)->i32{self.s}}
+fn via(d:&dyn Shape)->i32{d.area()}
+fn main()->i32{via(&Sq{s:42})}
