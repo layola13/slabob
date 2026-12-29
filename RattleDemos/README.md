@@ -82,3 +82,8 @@ Rattle oracle 差分（Abreto build-3237c1496 --unproved）：oracle/o1_let,o2_m
 - 85-99：85-89/92-99 pass（..=、or/range 模式、where、关联类型、vec!/assert!/matches!、cfg、HashMap、VecDeque/Path/Ordering/size_of、raw/byte string、进制后缀、labeled loop、unsafe ptr/concat!/env! 等新面已修）；fail 90 dyn Trait 非 Fn、91 impl Trait 参数位强制转换缺失。
 
 残余：上述 7 fail + extend_from_slice 切片形静默垃圾、dyn 借用捕获逃逸无 lifetime 校验、heap env leak（warning 明示）、const 泛型实例化响亮拒。子集 slabob 281/0（合并树）。
+
+## 残余 7 fail 修复轮（2026-12-29，主线 5124819 epoch74）
+
+7 fail 三线并发修复合并，逐 demo 复验 exit42：70 span+at_mut+iter、73 io Result and_then+map_err、76 span_mut 写回、77 chunks_exact_mut+try_into、78 get().and_then(first_chunk)、90 dyn Trait 非 Fn（&dyn 借用形堆拷贝+warning）、91 impl Trait 参数位。全目录 97 .sla：**95 exit42 + 2 预期拒（54/59）+ 0 fail**。子集 slabob 281/0、z1 20/0。
+根因：70/78 slice-range clamp/长度分支寄存器重赋值被 native mem2reg 丢弃（改 stack slot join；SA 后端同形 bug 未动 SA，前端避开）；76 &mut [T] pair slot 存临时地址非指针值；77 chunks 家族 for-head 未建模+packed u8 view 写回；73 and_then 裸 Ok 载荷推断；90/91 dyn/impl Trait unsizing 强制转换缺失+never 分析误判 dispatch。残余：方法实参位 dyn/impl 强制转换、impl Trait 返回位、rchunks/windows for-head、get_mut(lo..hi) packed 写回未做。
