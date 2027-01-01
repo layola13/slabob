@@ -100,3 +100,8 @@ Rattle oracle 差分（Abreto build-3237c1496 --unproved）：oracle/o1_let,o2_m
 | 103 | get_mut(lo..hi) packed 写回 | 103_get_mut_range_packed.sla | build 通 run40（写回丢失） | exit42+warning | range 脱糖 get/get_mut 都用只读 __str_slice；get_mut 改 span_mut place borrow，get 不变；i32/偏移 range 探针 exit42 |
 
 残余：非 for-head 的 rchunks/windows 迭代器值（let it=..; it.next()）未建模；async fn impl Trait 返回未接；dyn 方法实参为关联函数形（Holder::take(&h,..)）未验。demo 未推 slabob，等 A线合并后统一推。
+
+## 候选 104/105/108/110（2027-01-01，主线 epoch115 37e8404）
+
+新增 4 demo 逐个 build+run exit42：104 spawn_with_stack/scope 复合面（串行降级 warning）、105 AtomicUsize Relaxed fetch_add/load + Vec<AtomicUsize> 字段形、108 mem::take/swap/replace、110 array iter/enumerate。全目录 105 .sla = 103 exit42 + 2 预期拒（54/59）；口径：101 文件时点 99 exit42 + 2 预期拒，本轮新增四例逐个实测 exit42，旧 101 未全量复跑。
+候选 109 derive/macro_rules 未入仓：递归 macro_rules 多臂形 `sum!(20,22)` 被单参臂 `$e:expr` 整段吞顶层逗号误匹配（parse 错 expected ';' or '}' found ','），待修 expr 片段捕获不得越顶层逗号/分号（除非后随字面 matcher），停点登记于主线回报。

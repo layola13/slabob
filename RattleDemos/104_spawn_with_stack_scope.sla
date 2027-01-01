@@ -1,0 +1,14 @@
+@rattle_compat;
+// candidate 104: thread::scope + spawn_with_stack (bob render crew shape, serial downgrade warning)
+fn crew(threads: usize, f: &(dyn Fn() + Sync)) {
+    std::thread::scope(|scope| {
+        for t in 0..threads {
+            scope.spawn_with_stack(1 << 23, move || f());
+        }
+    });
+}
+fn main() -> i32 {
+    let m = Mutex::new((0, 0));
+    crew(3, &|| { let g = m.lock(); g.0 = g.0 + 14; });
+    if m.into_inner().0 == 42 { 42 } else { 1 }
+}

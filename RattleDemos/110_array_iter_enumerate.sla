@@ -1,0 +1,12 @@
+@rattle_compat;
+// candidate 110: fixed-array iter/enumerate + into_iter sum
+fn main() -> i32 {
+    let a = [10, 14, 18];
+    let mut total = 0;
+    for (i, v) in a.iter().enumerate() {
+        total += *v + (i as i32);
+    }
+    let mut plain = 0;
+    for v in a { plain += v; }
+    if total == 45 && plain == 42 { 42 } else { 1 }
+}
