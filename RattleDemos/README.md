@@ -87,3 +87,16 @@ Rattle oracle 差分（Abreto build-3237c1496 --unproved）：oracle/o1_let,o2_m
 
 7 fail 三线并发修复合并，逐 demo 复验 exit42：70 span+at_mut+iter、73 io Result and_then+map_err、76 span_mut 写回、77 chunks_exact_mut+try_into、78 get().and_then(first_chunk)、90 dyn Trait 非 Fn（&dyn 借用形堆拷贝+warning）、91 impl Trait 参数位。全目录 97 .sla：**95 exit42 + 2 预期拒（54/59）+ 0 fail**。子集 slabob 281/0、z1 20/0。
 根因：70/78 slice-range clamp/长度分支寄存器重赋值被 native mem2reg 丢弃（改 stack slot join；SA 后端同形 bug 未动 SA，前端避开）；76 &mut [T] pair slot 存临时地址非指针值；77 chunks 家族 for-head 未建模+packed u8 view 写回；73 and_then 裸 Ok 载荷推断；90/91 dyn/impl Trait unsizing 强制转换缺失+never 分析误判 dispatch。残余：方法实参位 dyn/impl 强制转换、impl Trait 返回位、rchunks/windows for-head、get_mut(lo..hi) packed 写回未做。
+
+## 残余四项轮（2026-12-29 B线，编号 100-103，98/99 已占用）
+
+主线 5124819 epoch74 首验四项全 fail；本地树 resid-b/sci 试修（commit b0558ee，未推 xiaomao-sla，patch resid-b/resid-b-100-103.patch）后逐个 build+run exit42。相关旧 demo 子集 21/21 exit42（20/35/39/41/50/56/57/62/63/64/66/70/76/77/78/90/91+100-103），54/59 预期拒不变。全量 test/GHA 待合并后裁定。
+
+| # | 语法点 | demo | epoch74 首验 | 试修后 | 根因/修法 |
+|---|---|---|---|---|---|
+| 100 | 方法实参位 dyn/impl 强制转换 | 100_method_arg_dyn_impl_coerce.sla | 编译拒 `argument for 'd' has type &Sq, expected &__BtDyn_Shape` | exit42+warning | 强制转换只接自由函数 Call；抽 `coerce_dyn_args` 共用，新增 method_sigs 表接 Method_call 通用落点与 dyn dispatch 实参 |
+| 101 | impl Trait 返回位 | 101_impl_trait_return.sla | 编译拒 `function tail has type W, expected __BtDyn_Val` | exit42 | 返回位无强制转换；transform_func/method 设 ret_dyn_ty，尾表达式（pending 只在尾部）与 return 语句 coerce；&dyn/Box<dyn>/Rc<dyn> 返回、if/else 不同具体型、early return 探针均 exit42 |
+| 102 | rchunks/windows for-head | 102_rchunks_windows_for.sla | 编译拒 `Vec has no method 'rchunks'` | exit42 | parser for-head 脱糖只有 chunks 家族四形；补 rchunks/rchunks_exact/rchunks_mut/rchunks_exact_mut/windows 同 index-loop 脱糖（windows n=0 以 0/n trap，len<n 零次）；rchunks_mut 探针 exit42 |
+| 103 | get_mut(lo..hi) packed 写回 | 103_get_mut_range_packed.sla | build 通 run40（写回丢失） | exit42+warning | range 脱糖 get/get_mut 都用只读 __str_slice；get_mut 改 span_mut place borrow，get 不变；i32/偏移 range 探针 exit42 |
+
+残余：非 for-head 的 rchunks/windows 迭代器值（let it=..; it.next()）未建模；async fn impl Trait 返回未接；dyn 方法实参为关联函数形（Holder::take(&h,..)）未验。demo 未推 slabob，等 A线合并后统一推。

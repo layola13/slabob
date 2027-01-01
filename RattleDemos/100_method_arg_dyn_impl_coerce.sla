@@ -1,0 +1,14 @@
+@rattle_compat;
+// residual: dyn/impl Trait unsizing coercion in method-argument position (free-fn arg = 90/91)
+trait Shape{fn area(&self)->i32;}
+struct Sq{s:i32}
+impl Shape for Sq{fn area(&self)->i32{self.s}}
+trait Val{fn val(&self)->i32;}
+struct W{v:i32}
+impl Val for W{fn val(&self)->i32{self.v}}
+struct Holder{n:i32}
+impl Holder{
+  fn take_dyn(&self,d:&dyn Shape)->i32{self.n+d.area()}
+  fn take_impl(&self,v:impl Val)->i32{v.val()}
+}
+fn main()->i32{let h=Holder{n:0};h.take_dyn(&Sq{s:40})+h.take_impl(W{v:2})}

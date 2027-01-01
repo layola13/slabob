@@ -1,0 +1,7 @@
+@rattle_compat;
+// residual: impl Trait in return position (non-Fn; impl Fn return = 41)
+trait Val{fn val(&self)->i32;}
+struct W{v:i32}
+impl Val for W{fn val(&self)->i32{self.v}}
+fn make()->impl Val{W{v:42}}
+fn main()->i32{make().val()}
